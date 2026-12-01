@@ -101,7 +101,9 @@ function pickServiceKey(): { key: string; source: string } {
       }
     }
   }
-  return { key: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, source: forced ? "SUPABASE_SERVICE_ROLE_KEY (forced)" : "SUPABASE_SERVICE_ROLE_KEY (fallback)" };
+  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!legacy) return { key: legacy!, source: "NONE: no usable secret key and SUPABASE_SERVICE_ROLE_KEY is unset (every request will fail)" };
+  return { key: legacy, source: forced ? "SUPABASE_SERVICE_ROLE_KEY (forced)" : "SUPABASE_SERVICE_ROLE_KEY (fallback)" };
 }
 const SERVICE_KEY_PICK = pickServiceKey();
 const SERVICE_KEY = SERVICE_KEY_PICK.key;

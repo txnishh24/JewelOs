@@ -1296,6 +1296,7 @@ function eq(a, b, what) { if (a !== b) throw new Error(what + ': expected ' + JS
     ['no "default" entry', { SUPABASE_SECRET_KEYS: JSON.stringify({ other: NEWKEY }) }, 'svc', /\(fallback\)/],
     ['"default" is not a secret key', { SUPABASE_SECRET_KEYS: JSON.stringify({ default: 'eyJhbGciOi.legacy.jwt' }) }, 'svc', /\(fallback\)/],
     ['FORCE_LEGACY_SERVICE_KEY=1 overrides a good new key', { SUPABASE_SECRET_KEYS: JSON.stringify({ default: NEWKEY }), FORCE_LEGACY_SERVICE_KEY: '1' }, 'svc', /\(forced\)/],
+    ['no usable key at all: boots, logs NONE', { SUPABASE_SECRET_KEYS: undefined, SUPABASE_SERVICE_ROLE_KEY: undefined }, undefined, /source: NONE/],
     ['FORCE_LEGACY_SERVICE_KEY=0 does not force', { SUPABASE_SECRET_KEYS: JSON.stringify({ default: NEWKEY }), FORCE_LEGACY_SERVICE_KEY: '0' }, NEWKEY, /SUPABASE_SECRET_KEYS\.default/],
   ];
   var fnFiles = [['auth-gateway', AG], ['store-proxy', SP], ['razorpay-webhook', RZ]];

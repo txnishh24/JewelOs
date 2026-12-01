@@ -119,7 +119,9 @@ function findExcessBackups(dir) {
 }
 
 function main() {
-  const serviceKey = process.env.SUPABASE_SERVICE_KEY;
+  // trim + strip quotes: a `setx` with stray spaces or quotes would otherwise
+  // send a new sb_secret_ key as a Bearer JWT and get "Invalid JWT".
+  const serviceKey = String(process.env.SUPABASE_SERVICE_KEY || '').trim().replace(/^["']+|["']+$/g, '');
   if (!serviceKey) {
     console.error('BACKUP FAILED: SUPABASE_SERVICE_KEY is not set. Set it yourself ' +
       '(Supabase Dashboard -> Project Settings -> API) -- never paste it in chat.');
