@@ -1577,7 +1577,7 @@ function cloudDiag(silent){
   // without spending a real login or password-reset attempt.
   var authCheck = fetch(SB_FUNCTIONS + "/auth-gateway/_diag-ping", {
     method: "POST",
-    headers: {'Content-Type':'application/json','apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY},
+    headers: {'Content-Type':'application/json','apikey':SB_KEY},
     body: "{}"
   })
   .then(function(r){
@@ -1596,7 +1596,7 @@ function cloudDiag(silent){
   // pipeline that silently "succeeds" for every real customer.
   var emailCheck = fetch(SB_FUNCTIONS + "/auth-gateway/email-status", {
     method: "POST",
-    headers: {'Content-Type':'application/json','apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY},
+    headers: {'Content-Type':'application/json','apikey':SB_KEY},
     body: "{}"
   })
   .then(function(r){ return r.json(); })

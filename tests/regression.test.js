@@ -1492,15 +1492,21 @@ testAsync('a wrong password (or a removed user) keeps the prompt up and never re
   });
 });
 
-testAsync('a 401 on a token that has NOT expired (user removed) wipes the device, no password prompt', function(){
+// batch78 (1 Dec 2026, key retirement): a 401 with NO reason used to fall back
+// to this phone's clock and, on a live-looking token, wipe the device. Every
+// store-proxy 401 now carries a reason ('revoked' for a removed user is tested
+// below), so a reason-less 401 can only come from somewhere else, e.g. the
+// platform's own "Invalid JWT" if a function is ever deployed with
+// verify_jwt = true. That must ask for the password, never wipe unsaved bills.
+testAsync('a 401 with NO reason on a token that has NOT expired asks for the password and keeps the device data (never guesses revoked)', function(){
   var a = reauthApp('ok'), reloads = 0;
   a.location = { reload: function(){ reloads++; } };
   a.SAAS.sessionToken = fakeToken(Date.now() + 3600000); // still inside its life, server refuses anyway
   a.saveToCloud(function(){});
   return flushAll().then(function(){
-    assert(reloads === 1, 'a revoked session must be signed out, got ' + reloads + ' reload(s)');
-    assert(a.saasReauthPending() === false, 'no password prompt for a revoked session');
-    assert(a.localStorage.getItem('ssj_cache') === null, 'the shop copy must not stay on a removed user\'s phone');
+    assert(reloads === 0, 'a reason-less 401 must not sign the device out, got ' + reloads + ' reload(s)');
+    assert(a.saasReauthPending() === true, 'the password prompt must be up');
+    assert(a.localStorage.getItem('ssj_cache') !== null, 'the shop copy must stay on the phone');
   });
 });
 

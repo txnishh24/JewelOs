@@ -38,6 +38,7 @@ if (!sucrase) {
 var SECRET = 'test-secret-0123456789abcdef';
 var logs = [];
 var sentEmails = []; // every outbound Resend call the functions made
+var clientKeys = []; // the key each function passed to createClient (service-key retirement tests)
 
 // Every PBKDF2 the functions run, in order. Login must run exactly one per
 // request whether or not the email is registered (docs/login-timing-sidechannel-design.md).
@@ -214,7 +215,7 @@ function load(file, db, env, deps) {
     return Promise.resolve({ ok: true, status: 200, text: function () { return Promise.resolve('{}'); } });
   };
   var ctx = {
-    __mock: { createClient: function () { return makeClient(db); } },
+    __mock: { createClient: function (u, k) { clientKeys.push(k); return makeClient(db); } },
     fetch: fakeFetch,
     Deno: { env: { get: function (k) { return envMap[k]; } }, serve: function (h) { handler = h; } },
     crypto: countingCrypto, TextEncoder: TextEncoder, TextDecoder: TextDecoder, btoa: btoa, atob: atob,
@@ -1281,6 +1282,55 @@ function eq(a, b, what) { if (a !== b) throw new Error(what + ': expected ' + JS
     eq((await rcPut(hl, mgrTok, b, poison)).status, 200, 'log mode writes it');
     ok(rcLines(m0).some(function (l) { return /role=manager code=malformed/.test(l); }), 'and logs malformed');
   });
+
+  // ── service-key retirement (batch78, docs/SERVICE-KEY-RETIREMENT-PLAN.md) ──
+  // Each function must prefer SUPABASE_SECRET_KEYS["default"], fall back to the
+  // legacy SUPABASE_SERVICE_ROLE_KEY when the new one is missing or broken (never
+  // fail to boot), obey FORCE_LEGACY_SERVICE_KEY, and log the source, never the value.
+  var RZ = path.join(root, 'supabase/functions/razorpay-webhook/index.ts');
+  var NEWKEY = 'sb_secret_TESTONLY_abc123';
+  var keyCases = [
+    ['new key present', { SUPABASE_SECRET_KEYS: JSON.stringify({ default: NEWKEY }) }, NEWKEY, /SUPABASE_SECRET_KEYS\.default/],
+    ['new key variable missing', {}, 'svc', /SUPABASE_SERVICE_ROLE_KEY \(fallback\)/],
+    ['new key variable is not JSON', { SUPABASE_SECRET_KEYS: '{not json' }, 'svc', /\(fallback\)/],
+    ['no "default" entry', { SUPABASE_SECRET_KEYS: JSON.stringify({ other: NEWKEY }) }, 'svc', /\(fallback\)/],
+    ['"default" is not a secret key', { SUPABASE_SECRET_KEYS: JSON.stringify({ default: 'eyJhbGciOi.legacy.jwt' }) }, 'svc', /\(fallback\)/],
+    ['FORCE_LEGACY_SERVICE_KEY=1 overrides a good new key', { SUPABASE_SECRET_KEYS: JSON.stringify({ default: NEWKEY }), FORCE_LEGACY_SERVICE_KEY: '1' }, 'svc', /\(forced\)/],
+    ['no usable key at all: boots, logs NONE', { SUPABASE_SECRET_KEYS: undefined, SUPABASE_SERVICE_ROLE_KEY: undefined }, undefined, /source: NONE/],
+    ['FORCE_LEGACY_SERVICE_KEY=0 does not force', { SUPABASE_SECRET_KEYS: JSON.stringify({ default: NEWKEY }), FORCE_LEGACY_SERVICE_KEY: '0' }, NEWKEY, /SUPABASE_SECRET_KEYS\.default/],
+  ];
+  var fnFiles = [['auth-gateway', AG], ['store-proxy', SP], ['razorpay-webhook', RZ]];
+  for (var fi = 0; fi < fnFiles.length; fi++) {
+    for (var ki = 0; ki < keyCases.length; ki++) {
+      await (function (fname, file, kc) {
+        return test('service key: ' + fname + ', ' + kc[0], async function () {
+          var l0 = logs.length;
+          var h = load(file, makeDb(), Object.assign({ RAZORPAY_WEBHOOK_SECRET: 'rzp_test' }, kc[1]));
+          ok(typeof h === 'function', 'function booted');
+          // The key is read once at boot; a request makes the function build its client.
+          clientKeys.length = 0;
+          if (fname === 'razorpay-webhook') {
+            var raw = JSON.stringify({ id: 'evt_1', event: 'ping', payload: {} });
+            var mac = await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', new TextEncoder().encode('rzp_test'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), new TextEncoder().encode(raw));
+            var sig = Array.from(new Uint8Array(mac)).map(function (x) { return x.toString(16).padStart(2, '0'); }).join('');
+            // The mock db has no webhook tables, so the handler may throw after building its client; only the key matters here.
+            try { await h(new Request('http://fake/functions/v1/razorpay-webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'x-razorpay-signature': sig }, body: raw })); } catch (e) {}
+          } else if (fname === 'auth-gateway') {
+            await call(h, 'login', { email: 'nobody@x.in', password: 'wrongpass1' });
+          } else {
+            await call(h, '', undefined, { 'x-session-token': ownerTok }, 'GET');
+          }
+          ok(clientKeys.length > 0, 'createClient was called');
+          eq(clientKeys[0], kc[2], 'key passed to createClient');
+          var bootLines = logs.slice(l0).filter(function (x) { return /service key source:/.test(x); });
+          eq(bootLines.length, 1, 'exactly one boot log line');
+          ok(kc[3].test(bootLines[0]), 'source named in log: ' + bootLines[0]);
+          ok(bootLines[0].indexOf('[' + fname + ']') === 0, 'log tagged with function name');
+          ok(logs.slice(l0).every(function (x) { return x.indexOf(NEWKEY) < 0; }), 'new key value never logged');
+        });
+      })(fnFiles[fi][0], fnFiles[fi][1], keyCases[ki]);
+    }
+  }
 
   var failed = 0;
   console.log('\nJewelOS Edge Function tests\n' + '='.repeat(50));

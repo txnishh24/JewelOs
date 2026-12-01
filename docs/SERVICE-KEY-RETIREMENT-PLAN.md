@@ -1,6 +1,8 @@
-# Plan: retire the leaked Supabase service-role key (PLAN ONLY, written 8 Nov 2026)
+# Plan: retire the leaked Supabase service-role key (written 8 Nov 2026)
 
-Nothing in this file has been done. No key value appears here; keys are named by variable or file only.
+**Progress (1 Dec 2026):** step 1 asked of Tanish; step 3 built as batch78 on branch `claude/project-thread-hwrco6` (no apikey gate, per 4b item 6; see `docs/CHANGES-batch78.md`); nothing deployed. Supabase docs say the legacy keys keep working only until the end of 2026, so steps 4 to 7 must finish in December.
+
+Originally: No key value appears here; keys are named by variable or file only.
 
 ## 1. What leaked (claims decoded, signature never checked)
 
