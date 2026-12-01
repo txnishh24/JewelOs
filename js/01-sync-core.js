@@ -117,7 +117,7 @@ function loadFromCloud(callback, skipPush, opts){
             if(activeTab) renderTab(activeTab.id.replace('panel-',''));
             startAutoRefresh();
           });
-        }, b && b.reason);
+        }, (b && b.reason) || 'expired'); // no reason (e.g. the platform's own "Invalid JWT" 401): never guess 'revoked', that wipes the device
         if(callback && !alreadyAnswered) callback(new Error('unauthenticated'));
         throw new Error('unauthenticated');
       });
@@ -473,7 +473,7 @@ function saveToCloud(callback){
         // call) is still correct, not premature: nothing else can touch this
         // id while reauth is pending.
         _markUnconfirmed();
-        saasRequireReauth(function(){ saveToCloud(callback); }, res.body && res.body.reason);
+        saasRequireReauth(function(){ saveToCloud(callback); }, (res.body && res.body.reason) || 'expired'); // no reason: never guess 'revoked' (see the load path)
         return;
       }
       // A 403 means the account is authenticated but not allowed to
