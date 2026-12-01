@@ -81,6 +81,15 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-01 (two-hundred-and-fifty-first entry) - Claude Code - Karigar "opening-balance screen" task: screen already exists; real ledger blocker recorded. No code changed, nothing deployed or migrated
+- **Asked:** build an owner-only karigar opening-balance screen so the ledger can be turned on (basis: a 6 Nov plan rating of 3/10).
+- **Found (code read on `main` `cc507d1`):** the screen exists since the 168th entry (6 Nov, shipped batch69): Karigars > Reports > Opening balances (`kg2MigHtml`, `kg2MigPreview`, `kg2MigRun` in `js/11-karigar.js`, owner only, preview then confirm, op_id `migr:<karigar>`). Per-karigar owner sheets also exist: gold/silver opening `kg3Opening` -> `kgAddOpening`, rupee opening `kg3RupeeOpening` -> `kgAddRupeeOpening`.
+- **What actually blocks turning `kgLedgerOn` on:** (1) every job made since the redesign is `model:'points'`; `kgMigrateBlobToLedger` (`js/12-karigar-data.js:289`) and `kgReconcile` refuse while any points job exists. (2) With the flag on, every points-model entry is refused (`kgLedgerJournalFor` covers only old-rules ISSUE/RECEIPT/SCRAP/ADJUST/LOSS; `kgAddEntries`, close settlement and new-job paths refuse). (3) The server journal (migrations 010-012) carries `fine_mg` with no metal, so silver, `openingUseMg`, carry lots, transfers and rupee openings have no ledger shape; wiring them needs a new migration and a `store-proxy` deploy.
+- **Decision put to Tanish (1 Dec):** record only (recommended), write a wiring plan, or build the client part anyway. Not built: it would not make the ledger switchable and does not move JewelOS closer to sellable; the blob path is what customers use and `kgLedgerOn` stays OFF.
+- **Checks:** none run; only this file changed.
+- → FOR COWORK: nothing — FYI only. Do not tell anyone the ledger can be turned on; it cannot while points-rules jobs exist.
+- → FOR TANISH: answer the card in the project thread if you want the wiring plan.
+
 ### 2026-11-21 (two-hundred-and-fiftieth entry) - Claude Code (Sonnet) - batch77 branch merged into main and PUSHED to GitHub (origin/main 0c1302a)
 - **Merged at Tanish's word:** `claude/yoo-7f546b` (batch77, live as Version ID `a51b34a1-f2fb-4187-b5e7-f75dbe0c2fd4`) into local `main`. Done as main-into-branch first (conflicts resolved in this worktree), then a fast-forward of main.
 - **Conflicts:** `HANDOFF.md` (both sides had a different 246th to 249th entry from parallel sessions; both sets kept, in the order they appear here; the entry numbers are NOT unique any more, go by the dates and titles) and `checks/globals.json` (main deleted it because `scope.js` now writes `.tmp/globals.json`; deletion accepted). `js/02-ui-inactivity-modals.js` merged cleanly (main's owner-only cost field in `addProduct`).
