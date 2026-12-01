@@ -3458,10 +3458,14 @@ test('R23 2: Close sheet shows Given / Counted back / Carry and the labour that 
   var sheet = null; a.kgForm = function(o){ sheet = o; }; a.kg3Close(j.id); var pv = sheet.preview({});
   ok(/Given/.test(pv) && /Counted back/.test(pv) && /Carry/.test(pv), pv);
   ok(/Labour posted/.test(pv) && /₹750/.test(pv), 'owner sees the labour: ' + pv);
-  var kr = fresh('owner'); var k3 = lk(kr, 'R24b', '150'); trust(kr, k3); var j3 = labJob(kr, k3); receiptV(kr, j3, {gross:'5', stoneCt:'', stoneMode:'A', purity:'', chip:'999'});
-  kr.kgForm = function(o){ sheet = o; }; kr.kg3Close(j3.id); var open0 = sheet.preview({settle:'return'}); ok(/Labour posts when you close/.test(open0) || /He returns/.test(open0), 'return choice: ' + open0);
+  // each choice on its own: "He returns to you" is on every sheet with metal still out, so it proves nothing about the labour line
+  var carry = sheet.preview({settle:'carry'}), ret = sheet.preview({settle:'return'});
+  ok(/Labour posted to his account/.test(carry) && /₹750/.test(carry) && !/Labour posts when you close/.test(carry), 'carry: labour posts now: ' + carry);
+  ok(/Labour posts when you close/.test(ret) && /₹750/.test(ret), 'return: labour posts later, amount still shown: ' + ret);
+  ok(!/Labour posted to his account/.test(ret), 'return: never says the labour is already posted: ' + ret);
   ok(/\.kgx-posted \+ \.kgx-posted\{margin-top:12px;\}/.test(readIndex()), '12 px between the two cream panels');
   a.SAAS.user.role = 'manager'; a.kg3Close(j.id); pv = sheet.preview({}); ok(/Given/.test(pv) && !/₹|Labour/.test(pv), 'manager: reconciliation yes, rupees no: ' + pv);
+  pv = sheet.preview({settle:'return'}); ok(/Given/.test(pv) && !/₹|Labour/.test(pv), 'manager, return choice: still no rupees: ' + pv);
 });
 test('R23 4: a closed job leaves NOW for History; no "average 0 days"', function(){
   var a = fresh('owner'), k = lk(a, 'R23d', ''); trust(a, k); var j = pjob(a, k); issueV(a, j, '10', '92');
@@ -3476,7 +3480,9 @@ test('R23 3,5,6,7: entry rows stack text above 44 px buttons; checkbox hit area 
   var css = readIndex();
   ok(/#kg2-root \.kg2-right \.btn\{min-height:44px/.test(css), 'buttons 44');
   ok(/\.kg2-chk input\{width:44px;height:44px/.test(css), 'checkbox hit area 44');
-  ok(/\.kgx-stcol\{max-width:720px;margin-left:auto;margin-right:auto;\}/.test(css), 'statement column max width'); ok(/^<div class="kgx-stcol">/.test(fresh('owner').kg3StatementHtml('nobody')), 'header and filters inside the column');
+  ok(/\.kg2-chk input:focus-visible\{outline:none;background-image:url\([^)]*viewBox='0 0 32 32'[^)]*\),url\([^)]*\);background-position:0 center,4px center;/.test(css) && /\.kg2-chk input\{[^}]*no-repeat 4px center\/24px 24px/.test(css), 'keyboard focus ring is drawn round the 24px box, not round the 44px tap area');
+  ok(/\.kg2-ov \.kg2-chk input:focus\{outline:none;\}/.test(css) && css.indexOf('.kg2-ov .kg2-chk input:focus{') > css.indexOf('.kg2-ov input:focus,'), 'the sheet-wide 44px outline is switched off for tick boxes, after the rule that adds it');
+  ok(/\.kgx-stcol\{max-width:720px;margin-left:auto;margin-right:auto;\}/.test(css), 'statement column max width'); (function(){ var sa = fresh('owner'), sk = pk(sa, 'R24col'), sh = sa.kg3StatementHtml(sk.id), close = sh.lastIndexOf('</div>'); ok(/^<div class="kgx-stcol">/.test(sh) && close === sh.length - 6, 'the whole statement is wrapped in the column'); var inner = sh.slice('<div class="kgx-stcol">'.length, close); ok(/kgx-navrow/.test(inner) && /aria-label="Metal"/.test(inner) && /aria-label="From date"/.test(inner) && /id="kg3-print"/.test(inner), 'header, filters and rows are all inside the column'); })();
   ok(/#kg2-root\{padding-bottom:140px;\}/.test(css), 'room under the last row');
   var a = fresh('owner'), k = pk(a, 'R23e'); var j = pjob(a, k); issueV(a, j, '10', '92'); var h = a.kg3JobHtml(j);
   ok(/kgx-entry/.test(h) && /kgx-eacts/.test(h) && /kg3ShareSlip/.test(h), 'entry has a text row and an actions row');
