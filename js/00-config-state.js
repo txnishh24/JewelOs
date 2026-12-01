@@ -1,16 +1,21 @@
 
 // ─── SUPABASE CONFIG ─────────────────────────────────────────────────────
 var SB_URL = 'https://uluzuwomwqsqxtejgzmf.supabase.co';
-var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVsdXp1d29td3FzcXh0ZWpnem1mIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM4MjA2ODYsImV4cCI6MjA4OTM5NjY4Nn0.Eq_RXzOf_iifmcCfC7z-9iHUPKoOH9NfbRP2Q9OEHcA';
+// batch78 (Dec 2026): the `default` publishable key replaces the legacy anon
+// JWT (docs/SERVICE-KEY-RETIREMENT-PLAN.md). Public by design, like the anon
+// key was. A publishable key is NOT a JWT: send it only in `apikey`, never in
+// `Authorization: Bearer` (the platform answers "Invalid JWT"). This build
+// needs store-proxy and auth-gateway deployed with verify_jwt = false first.
+var SB_KEY = 'sb_publishable_srz3BiWIhIhcCeyOA547Sw_rsMYFxvy';
 var SB_FUNCTIONS = SB_URL + '/functions/v1'; // Edge Function proxies — store-proxy, auth-gateway
 // SB_REST (direct PostgREST access to the `store` table) was removed in
 // the Aug 2026 P0 hardening pass. RLS now default-denies anon/authenticated
 // on that table (see supabase/migrations/001_lockdown_rls.sql), so a raw
 // REST call to it always fails — every read/write goes through
 // SB_FUNCTIONS + '/store-proxy' instead. SB_HEADERS is still used (it
-// carries the anon apikey Supabase requires to invoke any Edge Function,
+// carries the publishable apikey sent to every Edge Function call,
 // plus the per-call x-shop-key header added at each call site).
-var SB_HEADERS = {'Content-Type':'application/json','apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Prefer':'return=representation'};
+var SB_HEADERS = {'Content-Type':'application/json','apikey':SB_KEY,'Prefer':'return=representation'};
 // ─── PER-SHOP LOCALSTORAGE SCOPING ───────────────────────────────────────
 // Any browser-local key that holds SHOP-specific state must be suffixed with
 // the shop id. An unscoped key leaks across accounts on a shared device: the
@@ -55,7 +60,7 @@ setInterval(function(){
 // ─── CONSTANTS ────────────────────────────────────────────────────────────
 // Bumped on every deploy. Sent with every save and ledger post so the server can refuse a stale phone
 // (store-proxy MIN_CLIENT_BUILD) instead of letting it overwrite newer data. Batch66 was build 66.
-var APP_BUILD = 77;
+var APP_BUILD = 78;
 var G_PUR=['24K','22K','18K','14K','Gold Plated'];
 var S_PUR=['999 Pure','925 Sterling','800','Silver Plated'];
 // Karigar provenance (29 Oct): fineness per purity, by metal -- used ONLY to

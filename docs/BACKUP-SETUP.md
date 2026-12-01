@@ -5,8 +5,11 @@ Free doesn't keep backups for you. It only reads data, never changes anything.
 
 ## Step 1 — set your service key (one time, on your own computer)
 
-1. Go to the Supabase Dashboard → your project → **Project Settings → API**.
-2. Copy the key labeled **service_role** (not the "anon" one).
+1. Go to the Supabase Dashboard → your project → **Project Settings → API Keys**
+   → the **Publishable and secret API keys** tab.
+2. Under **Secret keys**, reveal and copy the `default` secret key (it starts
+   with `sb_secret_`). Do not use the old **service_role** key: it is being
+   retired (see `docs/SERVICE-KEY-RETIREMENT-PLAN.md`).
 3. Open Command Prompt and run (replace the placeholder with the real key):
    ```
    setx SUPABASE_SERVICE_KEY "paste-the-key-here"

@@ -2320,7 +2320,7 @@ function authGatewayCall(route, body){
   if(route === 'login' && em){ var dt = _loginDevices()[em]; if(dt) body.deviceToken = dt; }
   return fetch(SB_FUNCTIONS + '/auth-gateway/' + route, {
     method: 'POST',
-    headers: { 'Content-Type':'application/json', 'apikey':SB_KEY, 'Authorization':'Bearer '+SB_KEY },
+    headers: { 'Content-Type':'application/json', 'apikey':SB_KEY },
     body: JSON.stringify(body)
   }).then(function(r){
     return r.json().then(function(data){

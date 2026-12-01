@@ -75,7 +75,37 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+// ── Service key source (Dec 2026, docs/SERVICE-KEY-RETIREMENT-PLAN.md) ──
+// The legacy SUPABASE_SERVICE_ROLE_KEY leaked into a local history file and
+// is being retired. Supabase now injects SUPABASE_SECRET_KEYS, a JSON object
+// of named secret keys ({"default": "sb_secret_..."}). Prefer that. Fall back
+// to the legacy key only if the new one is missing or unreadable, so a
+// missing variable can never take this function down. Setting the function
+// secret FORCE_LEGACY_SERVICE_KEY=1 switches back to the legacy key without a
+// redeploy (rollback). The source is logged once at boot (never the value),
+// so the logs prove which key is in use before the legacy key is turned off.
+function pickServiceKey(): { key: string; source: string } {
+  const force = (Deno.env.get("FORCE_LEGACY_SERVICE_KEY") ?? "").trim().toLowerCase();
+  const forced = force === "1" || force === "true";
+  if (!forced) {
+    const raw = Deno.env.get("SUPABASE_SECRET_KEYS");
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        const k = parsed && typeof parsed === "object" ? parsed["default"] : undefined;
+        if (typeof k === "string" && k.startsWith("sb_secret_")) {
+          return { key: k, source: "SUPABASE_SECRET_KEYS.default" };
+        }
+      } catch {
+        // Unparseable value: fall through to the legacy key, logged below.
+      }
+    }
+  }
+  return { key: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, source: forced ? "SUPABASE_SERVICE_ROLE_KEY (forced)" : "SUPABASE_SERVICE_ROLE_KEY (fallback)" };
+}
+const SERVICE_KEY_PICK = pickServiceKey();
+const SERVICE_KEY = SERVICE_KEY_PICK.key;
+console.log("[auth-gateway] service key source: " + SERVICE_KEY_PICK.source);
 const SESSION_SECRET = Deno.env.get("SESSION_SECRET")!;
 
 const MAX_FAILED_ATTEMPTS = 5;

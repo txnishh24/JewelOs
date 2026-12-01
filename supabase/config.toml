@@ -1,0 +1,23 @@
+# Supabase CLI config, kept ONLY to pin each Edge Function's verify_jwt flag.
+#
+# Why (batch78, docs/SERVICE-KEY-RETIREMENT-PLAN.md): the app now sends the
+# new publishable key (sb_publishable_...) in `apikey` and no Authorization
+# header. The platform's verify_jwt gate only understands the legacy JWT keys,
+# so with verify_jwt = true every batch78 request would be refused. JewelOS
+# never relied on that gate: every route checks its own HMAC session token
+# (or, for logins, the password; for razorpay-webhook, Razorpay's signature).
+#
+# A plain `supabase functions deploy <name>` reads this file. Without it the
+# CLI defaults verify_jwt back to true and locks every batch78 shop out.
+# Whatever tool deploys, check `list_edge_functions` afterwards: verify_jwt
+# must be false for all three.
+project_id = "uluzuwomwqsqxtejgzmf"
+
+[functions.store-proxy]
+verify_jwt = false
+
+[functions.auth-gateway]
+verify_jwt = false
+
+[functions.razorpay-webhook]
+verify_jwt = false

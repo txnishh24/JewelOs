@@ -7,7 +7,10 @@
  * no point-in-time recovery). Read-only: this script never writes to Supabase.
  *
  * Setup (do this on YOUR OWN machine, never in chat with any Claude):
- *   1. Supabase Dashboard -> Project Settings -> API -> copy the "service_role" key.
+ *   1. Supabase Dashboard -> Project Settings -> API Keys -> "Publishable and secret
+ *      API keys" tab -> reveal and copy the `default` SECRET key (sb_secret_...).
+ *      The legacy "service_role" key is being retired (docs/SERVICE-KEY-RETIREMENT-PLAN.md);
+ *      it still works here until it is deactivated, but do not set it up anew.
  *   2. Set it as an environment variable named SUPABASE_SERVICE_KEY.
  *      (Windows, permanent: setx SUPABASE_SERVICE_KEY "paste-the-key-here"
  *       then open a NEW terminal window for it to take effect.)
@@ -48,12 +51,13 @@ const BACKUP_NAME_RE = /^store-\d{4}-\d{2}-\d{2}-\d{4}\.json$/;
 // https:// Supabase endpoint and an http:// mock server in tests.
 function fetchStoreRows(serviceKey, baseUrl, callback) {
   const url = baseUrl + '/rest/v1/store?select=id,data,updated_at';
+  // A new secret key (sb_secret_...) is not a JWT: send it in `apikey` only.
+  // Putting it in `Authorization: Bearer` makes Supabase answer "Invalid JWT".
+  // The legacy service_role JWT still needs both headers.
+  const headers = { apikey: serviceKey, Accept: 'application/json' };
+  if (!/^sb_secret_/.test(serviceKey)) headers.Authorization = 'Bearer ' + serviceKey;
   fetch(url, {
-    headers: {
-      apikey: serviceKey,
-      Authorization: 'Bearer ' + serviceKey,
-      Accept: 'application/json'
-    }
+    headers: headers
   }).then(async (res) => {
     const body = await res.text();
     if (res.status !== 200) {
