@@ -81,6 +81,24 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 253rd — 2 Dec 2026 — Claude Code (cloud thread): batch77 phone-width check done; PRs #4/#5 already merged
+
+- PR #4 and PR #5 were already merged into main on 1 Dec (19:05 and 19:11 UTC). Nothing left to merge. Nothing deployed.
+- batch77 phone-width check, run on Tanish's PC (code at tag `batch77-live`, build 77, served locally against the live backend and E2E shop `77c4aefe`; NOT the Cloudflare URL, NOT a real phone). Throwaway worktree in %TEMP%, deleted afterwards with the copied test env file; `E:\jewelos` unchanged.
+- `tests/e2e/layout-phone.spec.js`: 6 passed, 0 failed, 0 skipped at 390 and 360. Bill preview scales 0.475 / 0.433, page overflow 0. All 9 tabs 0 sideways scroll. Login screen also 0 at both widths.
+- Screenshots (390 only) in `E:\jewelos-phone-check-2026-12-02\`. Found by eye, not by tests:
+  1. Day Book: Opening/Closing amounts (8 digits, e.g. 64,64,444) spill past the card's right edge; last digit cut. Real bug, worth fixing.
+  2. Home: "Show them" button in the no-cost-price box sits mid-sentence.
+  3. Orders: "Due this week" list includes orders 56 days overdue; heading wrong.
+  4. Reports: "products have no cost" link uses default blue underline.
+  5. Settings: bottom-nav Sale icon looked selected while on Settings (may be test-tap leftover; check on a real phone).
+  6. Dates show 12/02/2026 (month first) on Sale and Day Book; may be the test browser locale only. Unconfirmed.
+  7. Login at 360: "© 2026 JewelOS" wraps. Cosmetic.
+- Not verified: real iOS/Android phone, keyboard over Save, the Cloudflare URL, 360px screenshots. Login may have saved the test shop's rates once.
+
+→ FOR COWORK: nothing — FYI only.
+→ FOR TANISH: say "fix Day Book numbers" (and any of items 2-7) to start a fix batch; real-phone items 5 and 6 still need your own phone.
+
 ### 2026-12-01 (two-hundred-and-fifty-second entry) - Claude Code (cloud session) - R24 review follow-up: Close-sheet test can now fail; tick-box focus ring fixed. Branch `claude/project-thread-3554bt`, draft PR, NOT merged, NOT deployed
 - **Why:** a review of commit `37659bb` (R24 / batch73, live since batch74) found the `open0` assertion in test "R23 2" could not fail: it accepted `/He returns/`, which is on every Close sheet with metal still out. Proved it: with the "Labour posts when you close" text removed from `kg3Close`, karigar-v2 still passed 344/0.
 - **Test fix (`tests/karigar-v2.test.js`, R23 2):** checks the carry choice says "Labour posted to his account" + ₹750 and not "posts when you close"; the return choice says "Labour posts when you close" + ₹750 and never "posted to his account"; manager sees no rupees on the return choice too. Dropped the second, identical test shop. Mutation-checked: always-posted, swapped labels, no labour line, manager-sees-rupees each now fail the test.
