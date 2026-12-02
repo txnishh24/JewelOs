@@ -1938,7 +1938,7 @@ function renderOrders(){
   filtered.forEach(function(o){
     var adv=ordAdvance(o);
     var bal=Math.max(0,(o.quote||o.estTotal||0)-adv);
-    var dl=Math.ceil((new Date(o.delivery)-new Date())/86400000);
+    var dl=Math.round((_ordDeliveryDay(o.delivery)-_ordDay0())/86400000);   // whole calendar days, same as the Overdue box
     var isUrgent=dl<=7&&o.status!=='delivered'&&o.status!=='cancelled';
     var div=document.createElement('div');
     div.className='ord-card'+(isUrgent?' urgent':'');
