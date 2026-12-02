@@ -99,6 +99,27 @@
     "agent-sdk-dev@anthropic-plugin-directory": true,
     "ponytail@ponytail": true,
     "andrej-karpathy-skills@karpathy-skills": true,
-    "taste-skill@taste-skill": true
+    "taste-skill@taste-skill": true,
+    "security-guidance@claude-plugins-official": true
+  },
+  "extraKnownMarketplaces": {
+    "ponytail": {
+      "source": {
+        "source": "git",
+        "url": "https://github.com/DietrichGebert/ponytail.git"
+      }
+    },
+    "karpathy-skills": {
+      "source": {
+        "source": "git",
+        "url": "https://github.com/multica-ai/andrej-karpathy-skills.git"
+      }
+    },
+    "taste-skill": {
+      "source": {
+        "source": "git",
+        "url": "https://github.com/Leonxlnx/taste-skill.git"
+      }
+    }
   }
 }
