@@ -81,7 +81,7 @@ or re-add tier UI.
 
 ## LOG — newest first
 
-### 253rd — 2 Dec 2026 — Claude Code (cloud thread): batch77 phone-width check done; PRs #4/#5 already merged
+### 2026-12-02 (two-hundred-and-fifty-third entry) - Claude Code (cloud session) - batch77 phone-width check done; PRs #4/#5 already merged
 
 - PR #4 and PR #5 were already merged into main on 1 Dec (19:05 and 19:11 UTC). Nothing left to merge. Nothing deployed.
 - batch77 phone-width check, run on Tanish's PC (code at tag `batch77-live`, build 77, served locally against the live backend and E2E shop `77c4aefe`; NOT the Cloudflare URL, NOT a real phone). Throwaway worktree in %TEMP%, deleted afterwards with the copied test env file; `E:\jewelos` unchanged.
