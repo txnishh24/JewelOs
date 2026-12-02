@@ -1887,7 +1887,8 @@ function renderOrders(){
   var week=new Date();week.setDate(week.getDate()+7);
   var active=S.orders.filter(function(o){return o.status!=='delivered'&&o.status!=='cancelled';});  var tAdv=active.reduce(function(s,o){return s+ordAdvance(o);},0);
   var tBal=active.reduce(function(s,o){return s+Math.max(0,(o.quote||o.estTotal||0)-ordAdvance(o));},0);
-  var urgent=active.filter(function(o){return new Date(o.delivery)<=week;});
+  // Whole calendar days, the same rule the cards use (dl<=7), so the box and the cards agree.
+  var urgent=active.filter(function(o){return Math.round((_ordDeliveryDay(o.delivery)-_ordDay0())/86400000)<=7;});
   // Phone check 2 Dec: overdue orders sat under "Due This Week". Split them: overdue = delivery date before today (same rule as Home's "past delivery date", _ordDay0 in 05).
   var _today0=_ordDay0();
   var overdue=urgent.filter(function(o){return _ordDeliveryDay(o.delivery)<_today0;});
