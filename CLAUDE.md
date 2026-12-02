@@ -21,6 +21,37 @@ Full previous version (all history): `docs/CLAUDE-MD-FULL-2026-11-05.md`.
 - Before saying a change is done, run `check.bat` and show the result. For login, sale, Girvi, Day Book, purchase, offline billing, invoice numbers, session restore or failed saves, also run `npm run test:e2e`. Say what you could not verify.
 - Format replies as bullets: direct, no filler, no emotion. Messages written for jewellers or the public are the exception: formal, polished, warm and persuasive.
 
+## Workflow
+
+**Who does what**
+
+- **Claude Project threads (cloud):** day-to-day code work. Each thread clones `txnishh24/JewelOs` from GitHub, works on a `claude/*` branch, runs check.bat-equivalent tests and opens a PR. Tanish merges. Threads never deploy. They cannot reach the live backend, so they cannot run the full login e2e suite.
+- **Claude Code (terminal, `E:\jewelos`):** anything that needs this PC.
+  1. Deploys (Cloudflare worker, Supabase functions), only after Tanish says "deploy".
+  2. `npm run test:e2e` against shop `77c4aefe` (login in `.env.test`, never print values).
+  3. The `claude/phase0-remediation` branch and its uncommitted work.
+  4. Hands-on fixes while Tanish watches.
+- **`HANDOFF.md`** is the shared log for both sides. Read NOW, WAITING ON TANISH and the newest 3 LOG entries before starting. Add an entry when you finish.
+
+**Before you start any task**
+
+1. `git fetch`, and check what is new on `main` (threads merge there often).
+2. On another branch with uncommitted work: do not lose it. Commit or stash before switching to `main`; ask Tanish if unsure.
+3. Never force-push. Never push to `main` without Tanish's yes.
+
+**Before any deploy**
+
+- Deploy only what is merged on `main`. Run `check.bat` plus `npm run test:e2e` first.
+- After the deploy, confirm the live URL serves the new build (`jewelos-deploy-verifier`).
+
+**Still open (as of 2 Dec 2026)**
+
+- PR 7 (phone-size fixes): waiting for Tanish to merge. Once merged, run e2e here and do a real-phone check.
+- Supabase key retirement (PR 6): waiting on Tanish's dashboard step. Old keys stop working at the end of 2026.
+- Plugins branch `claude/project-thread-e3uht9`: needs a PR opened and merged.
+
+Hard rules are unchanged: no secret values in files or messages, no real shop data, and deploys, migrations, key rotation and pushing to `main` need Tanish's explicit yes.
+
 ## Before touching anything
 
 1. **Read `HANDOFF.md`'s NOW and WAITING ON TANISH sections and the newest 3 LOG entries.**
