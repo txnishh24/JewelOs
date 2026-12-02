@@ -1890,8 +1890,8 @@ function renderOrders(){
   var urgent=active.filter(function(o){return new Date(o.delivery)<=week;});
   // Phone check 2 Dec: overdue orders sat under "Due This Week". Split them: overdue = delivery date before today (same rule as Home's "past delivery date", _ordDay0 in 05).
   var _today0=_ordDay0();
-  var overdue=urgent.filter(function(o){return new Date(o.delivery)<_today0;});
-  var dueSoon=urgent.filter(function(o){return !(new Date(o.delivery)<_today0);});
+  var overdue=urgent.filter(function(o){return _ordDeliveryDay(o.delivery)<_today0;});
+  var dueSoon=urgent.filter(function(o){return !(_ordDeliveryDay(o.delivery)<_today0);});
   var metricsEl=document.getElementById('ord-metrics');
   // No orders yet means all 4 tiles would read zero -- nothing to show (UI/UX audit, 15 Oct).
   if(metricsEl) metricsEl.innerHTML = !S.orders.length ? '' :
@@ -1901,8 +1901,7 @@ function renderOrders(){
     '<div class="metric" style="--ma:linear-gradient(90deg,var(--warning),#f5c842)"><div class="metric-label">Due This Week</div><div class="metric-value" style="color:var(--warning)">'+dueSoon.length+'</div><div class="metric-sub">'+(overdue.length?'<span style="color:var(--danger);font-weight:600;">'+overdue.length+' overdue</span>':'orders')+'</div></div>';
   var uwEl=document.getElementById('ord-urgent-wrap');
   function _ordUrgRow(o){
-        var _dd=new Date(o.delivery);_dd.setHours(0,0,0,0);
-        var dl=Math.round((_dd-_ordDay0())/86400000);   // whole days, same start-of-today rule as the Overdue split
+        var dl=Math.round((_ordDeliveryDay(o.delivery)-_ordDay0())/86400000);   // whole days, same start-of-today rule as the Overdue split
         var adv=ordAdvance(o);
         var bal=Math.max(0,(o.quote||0)-adv);
         return '<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:0.5px solid rgba(138,78,12,.15);">'+

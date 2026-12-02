@@ -1859,7 +1859,7 @@ function runInsightEngine(){
   // ── RULE 10: Orders delay risk ───────────────────────────────────
   var delayedOrders = (S.orders||[]).filter(function(o){
     if(o.status==='delivered'||o.status==='cancelled') return false;
-    return new Date(o.delivery) < _ordDay0();   // phone check 2 Dec: an order due today is not late yet
+    return _ordDeliveryDay(o.delivery) < _ordDay0();   // phone check 2 Dec: an order due today is not late yet
   });
   if(delayedOrders.length > 0){
     insights.push({type:'negative',icon:'🚨',
@@ -1942,7 +1942,7 @@ function buildTodayActions(){
 
   // 4. Orders past delivery
   var lateOrders = (S.orders||[]).filter(function(o){
-    return o.status!=='delivered'&&o.status!=='cancelled'&&new Date(o.delivery)<_ordDay0();
+    return o.status!=='delivered'&&o.status!=='cancelled'&&_ordDeliveryDay(o.delivery)<_ordDay0();
   });
   if(lateOrders.length){
     actions.push({type:'urgent',icon:'📦',
@@ -1988,3 +1988,11 @@ function buildTodayActions(){
 // Phone check 2 Dec: start of today (local). "Late" / "overdue" means the delivery date is before today,
 // so Home and Orders agree, and an order due today is not counted as late.
 function _ordDay0(){ var d=new Date(); d.setHours(0,0,0,0); return d; }
+// A delivery date is stored as "YYYY-MM-DD". new Date("YYYY-MM-DD") reads it as UTC midnight, which is the
+// previous evening on a phone set west of UTC. Read it as a local calendar day instead (CodeRabbit, PR #7).
+function _ordDeliveryDay(v){
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v == null ? '' : v));
+  var d = m ? new Date(+m[1], +m[2]-1, +m[3]) : new Date(v);
+  d.setHours(0,0,0,0);
+  return d;
+}
