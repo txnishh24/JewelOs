@@ -1677,9 +1677,19 @@ iframe.nl-badge-frame{display:none !important;}
 /* R32 6: 360px phones: Day Book bottom-nav label and the big money tiles were cut ("DAY BO...", "54,88,94") */
 @media screen and (max-width:380px){
   .bnav-label{letter-spacing:.01em;font-size:10px;}
+}
+/* Phone check 2 Dec: at 390px an 8-digit amount ("64,64,444") still ran past the tile edge, because the
+   rule above stopped at 380px. Two tiles per row up to 599px, so scale the figure on every phone width.
+   5.4vw keeps "₹1,23,45,678" (8 digits) inside a tile from 360 to 599 wide. */
+@media screen and (max-width:599px){
   .metric{padding:.9rem .75rem;}
   .metric-value{font-size:clamp(16px,5.4vw,var(--text-2xl));overflow-wrap:anywhere;}
 }
+/* Phone check 2 Dec: "© 2026 JewelOS" broke between the year and the name at 360px. */
+.no-wrap{white-space:nowrap;}
+/* Phone check 2 Dec: in-app text links (Reports "products have no cost") showed the browser's default blue underline. */
+.text-link{color:var(--gold-dark);font-weight:600;text-decoration:none;}
+.text-link:active{opacity:.7;}
 /* R32 2: phone bill preview: invoice laid out at 720px, scaled to the frame width (screen only; print is untouched) */
 @media screen and (max-width:520px){
   #inv-frame-wrap{height:520px;overflow:hidden;width:100%;}
@@ -2088,7 +2098,7 @@ body:has(#panel-karigars.active){background:#F5F5F7;}
     <div style="margin-bottom:6px;">Your shop data is private, encrypted, and always yours to export.</div>
     <button type="button" onclick="showLegalModal('privacy')" style="color:var(--text3);cursor:pointer;text-decoration:underline;margin:0 8px;border:none;background:none;padding:0;font:inherit;">Privacy Policy</button>
     <button type="button" onclick="showLegalModal('terms')" style="color:var(--text3);cursor:pointer;text-decoration:underline;margin:0 8px;border:none;background:none;padding:0;font:inherit;">Terms of Service</button>
-    <span style="margin:0 8px;">© <span id="footer-year">2026</span> JewelOS</span>
+    <span class="no-wrap" style="margin:0 8px;">© <span id="footer-year">2026</span> JewelOS</span>
   </div>
 </div>
 

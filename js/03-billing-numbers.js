@@ -1271,7 +1271,7 @@ function renderReports(entrance){
   var rm=document.getElementById('rep-metrics');
   if(rm) rm.innerHTML=
     '<div class="metric"><div class="metric-label">Revenue</div><div class="metric-value" style="color:var(--gold-dark)">'+fmt(mProfit.revenue)+'</div><div class="metric-sub">'+plural(monthSales.length,'bill')+' + girvi interest'+(mProfit.refunds>0?' − '+fmt(mProfit.refunds)+' refunds':'')+'</div></div>'+
-    (_noCosts ? '<div class="metric"><div class="metric-label">Profit</div><div class="metric-value" style="font-size:14px;color:var(--warning);">'+NO_COST_MSG+'</div><div class="metric-sub"><a href="#" onclick="showNoCostProducts();return false;">'+(S.products||[]).length+' products have no cost</a></div></div>' : _showP ? '<div class="metric"><div class="metric-label">Profit</div><div class="metric-value" style="color:'+(mProfit.netProfit>=0?'var(--success)':'var(--danger)')+'">'+fmt(mProfit.netProfit)+'</div><div class="metric-sub">net of expenses'+(mProfit.noCostCount ? '<br><span style="color:var(--warning);">'+mProfit.noCostCount+' sale'+(mProfit.noCostCount===1?'':'s')+' with cost missing left out</span>' : '')+'</div></div>' : '')+
+    (_noCosts ? '<div class="metric"><div class="metric-label">Profit</div><div class="metric-value" style="font-size:14px;color:var(--warning);">'+NO_COST_MSG+'</div><div class="metric-sub"><a href="#" class="text-link" onclick="showNoCostProducts();return false;">'+(S.products||[]).length+' products have no cost</a></div></div>' : _showP ? '<div class="metric"><div class="metric-label">Profit</div><div class="metric-value" style="color:'+(mProfit.netProfit>=0?'var(--success)':'var(--danger)')+'">'+fmt(mProfit.netProfit)+'</div><div class="metric-sub">net of expenses'+(mProfit.noCostCount ? '<br><span style="color:var(--warning);">'+mProfit.noCostCount+' sale'+(mProfit.noCostCount===1?'':'s')+' with cost missing left out</span>' : '')+'</div></div>' : '')+
     '<div class="metric"><div class="metric-label">GST Collected</div><div class="metric-value">'+fmt(mProfit.gst)+'</div><div class="metric-sub">govt portion'+(mProfit.refundGst>0?'<br>Net of '+fmt(mProfit.refundGst)+' GST on refunds. Not in the GSTR-1 export — issue credit notes separately.':'')+'</div></div>'+
     '<div class="metric"><div class="metric-label">Total Collected</div><div class="metric-value" style="color:var(--success)">'+fmt(cf.cashIn)+'</div><div class="metric-sub">cash + UPI + card — not the same as Day Book’s cash-only "Cash In"</div></div>'+
     '<div class="metric"><div class="metric-label">Credit Given</div><div class="metric-value" style="color:var(--danger)">'+fmt(cf.credit)+'</div><div class="metric-sub">pending this month</div></div>'+
@@ -1324,7 +1324,7 @@ function renderReports(entrance){
     var silverSold=monthSales.reduce(function(s,x){return s+x.items.filter(function(i){return i.metal==='silver';}).reduce(function(a,i){return a+i.weight*i.qty;},0);},0);
     var expByCat=Object.keys(mProfit.expenses.byCat);
     var expBreakdownHtml=dbExpenseBreakdownHtml(mProfit.expenses.byCat);
-    if(_noCosts) plEl.innerHTML='<div style="padding:12px;font-size:13px;color:var(--warning);"><b>'+NO_COST_MSG+'</b><br><span style="color:var(--text3);">No product has a cost price yet, so profit and margin cannot be worked out.</span> <a href="#" onclick="showNoCostProducts();return false;">Add costs</a></div>';
+    if(_noCosts) plEl.innerHTML='<div style="padding:12px;font-size:13px;color:var(--warning);"><b>'+NO_COST_MSG+'</b><br><span style="color:var(--text3);">No product has a cost price yet, so profit and margin cannot be worked out.</span> <a href="#" class="text-link" onclick="showNoCostProducts();return false;">Add costs</a></div>';
     else plEl.innerHTML=
       '<div style="display:grid;gap:0;">'+
       plRow('(+) Total Revenue',     fmt(mProfit.revenue),  'var(--gold-dark)', true)+
@@ -1887,20 +1887,22 @@ function renderOrders(){
   var week=new Date();week.setDate(week.getDate()+7);
   var active=S.orders.filter(function(o){return o.status!=='delivered'&&o.status!=='cancelled';});  var tAdv=active.reduce(function(s,o){return s+ordAdvance(o);},0);
   var tBal=active.reduce(function(s,o){return s+Math.max(0,(o.quote||o.estTotal||0)-ordAdvance(o));},0);
-  var urgent=active.filter(function(o){return new Date(o.delivery)<=week;});
+  // Whole calendar days, the same rule the cards use (dl<=7), so the box and the cards agree.
+  var urgent=active.filter(function(o){return Math.round((_ordDeliveryDay(o.delivery)-_ordDay0())/86400000)<=7;});
+  // Phone check 2 Dec: overdue orders sat under "Due This Week". Split them: overdue = delivery date before today (same rule as Home's "past delivery date", _ordDay0 in 05).
+  var _today0=_ordDay0();
+  var overdue=urgent.filter(function(o){return _ordDeliveryDay(o.delivery)<_today0;});
+  var dueSoon=urgent.filter(function(o){return !(_ordDeliveryDay(o.delivery)<_today0);});
   var metricsEl=document.getElementById('ord-metrics');
   // No orders yet means all 4 tiles would read zero -- nothing to show (UI/UX audit, 15 Oct).
   if(metricsEl) metricsEl.innerHTML = !S.orders.length ? '' :
     '<div class="metric" style="--ma:linear-gradient(90deg,var(--info),#6ba3f5)"><div class="metric-label">Active Orders</div><div class="metric-value">'+active.length+'</div><div class="metric-sub">'+S.orders.length+' total</div></div>'+
     '<div class="metric" style="--ma:linear-gradient(90deg,var(--gold-dark),var(--gold))"><div class="metric-label">Total Advance</div><div class="metric-value" style="font-size:20px;">'+fmt(tAdv)+'</div><div class="metric-sub">collected</div></div>'+
     '<div class="metric" style="--ma:linear-gradient(90deg,var(--danger),#f08080)"><div class="metric-label">Balance Due</div><div class="metric-value" style="font-size:20px;">'+fmt(tBal)+'</div><div class="metric-sub">on delivery</div></div>'+
-    '<div class="metric" style="--ma:linear-gradient(90deg,var(--warning),#f5c842)"><div class="metric-label">Due This Week</div><div class="metric-value" style="color:var(--warning)">'+urgent.length+'</div><div class="metric-sub">orders</div></div>';
+    '<div class="metric" style="--ma:linear-gradient(90deg,var(--warning),#f5c842)"><div class="metric-label">Due This Week</div><div class="metric-value" style="color:var(--warning)">'+dueSoon.length+'</div><div class="metric-sub">'+(overdue.length?'<span style="color:var(--danger);font-weight:600;">'+overdue.length+' overdue</span>':'orders')+'</div></div>';
   var uwEl=document.getElementById('ord-urgent-wrap');
-  if(uwEl) uwEl.innerHTML=urgent.length?
-    '<div style="background:linear-gradient(135deg,var(--warning-bg),var(--surface));border:0.5px solid rgba(138,78,12,.3);border-radius:var(--radius-lg);padding:1rem 1.1rem;margin-bottom:.85rem;">'+
-      '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--warning);margin-bottom:10px;">'+svgIcon('clock')+' Due This Week ('+urgent.length+')</div>'+
-      urgent.map(function(o){
-        var dl=Math.ceil((new Date(o.delivery)-new Date())/86400000);
+  function _ordUrgRow(o){
+        var dl=Math.round((_ordDeliveryDay(o.delivery)-_ordDay0())/86400000);   // whole days, same start-of-today rule as the Overdue split
         var adv=ordAdvance(o);
         var bal=Math.max(0,(o.quote||0)-adv);
         return '<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:0.5px solid rgba(138,78,12,.15);">'+
@@ -1910,8 +1912,17 @@ function renderOrders(){
             '<div style="font-size:12px;font-weight:700;color:'+(dl<0?'var(--danger)':'var(--warning)')+';">'+(dl<0?Math.abs(dl)+'d overdue':dl===0?'Today':'In '+dl+'d')+'</div>'+
             (bal>0?'<div style="font-size:11px;color:var(--danger);">Bal: '+fmt(bal)+'</div>':'')+
           '</div></div>';
-      }).join('')+
-    '</div>':'';
+  }
+  function _ordUrgBox(title,list,col,bg,bd){
+    return '<div style="background:linear-gradient(135deg,'+bg+',var(--surface));border:0.5px solid '+bd+';border-radius:var(--radius-lg);padding:1rem 1.1rem;margin-bottom:.85rem;">'+
+      '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:'+col+';margin-bottom:10px;">'+svgIcon('clock')+' '+title+' ('+list.length+')</div>'+
+      list.slice(0,8).map(_ordUrgRow).join('')+
+      (list.length>8?'<div style="font-size:12px;color:var(--text3);padding-top:8px;">+'+(list.length-8)+' more in the list below</div>':'')+
+    '</div>';
+  }
+  if(uwEl) uwEl.innerHTML=
+    (overdue.length?_ordUrgBox('Overdue',overdue,'var(--danger)','var(--danger-bg)','rgba(192,57,43,.3)'):'')+
+    (dueSoon.length?_ordUrgBox('Due This Week',dueSoon,'var(--warning)','var(--warning-bg)','rgba(138,78,12,.3)'):'');
   var filtered=S.orders.filter(function(o){
     if(filt!=='all'&&o.status!==filt)return false;
     // Delivered AND billed orders leave the main list (the bill lives in the customer's profile). Pick "Delivered" in the filter to see them.
@@ -1928,7 +1939,7 @@ function renderOrders(){
   filtered.forEach(function(o){
     var adv=ordAdvance(o);
     var bal=Math.max(0,(o.quote||o.estTotal||0)-adv);
-    var dl=Math.ceil((new Date(o.delivery)-new Date())/86400000);
+    var dl=Math.round((_ordDeliveryDay(o.delivery)-_ordDay0())/86400000);   // whole calendar days, same as the Overdue box
     var isUrgent=dl<=7&&o.status!=='delivered'&&o.status!=='cancelled';
     var div=document.createElement('div');
     div.className='ord-card'+(isUrgent?' urgent':'');
