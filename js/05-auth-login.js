@@ -1859,7 +1859,7 @@ function runInsightEngine(){
   // ── RULE 10: Orders delay risk ───────────────────────────────────
   var delayedOrders = (S.orders||[]).filter(function(o){
     if(o.status==='delivered'||o.status==='cancelled') return false;
-    return new Date(o.delivery) < now;
+    return new Date(o.delivery) < _ordDay0();   // phone check 2 Dec: an order due today is not late yet
   });
   if(delayedOrders.length > 0){
     insights.push({type:'negative',icon:'🚨',
@@ -1942,7 +1942,7 @@ function buildTodayActions(){
 
   // 4. Orders past delivery
   var lateOrders = (S.orders||[]).filter(function(o){
-    return o.status!=='delivered'&&o.status!=='cancelled'&&new Date(o.delivery)<now;
+    return o.status!=='delivered'&&o.status!=='cancelled'&&new Date(o.delivery)<_ordDay0();
   });
   if(lateOrders.length){
     actions.push({type:'urgent',icon:'📦',
@@ -1984,3 +1984,7 @@ function buildTodayActions(){
 
 // ── INVENTORY INTELLIGENCE ────────────────────────────────────────────
 // Dead stock = item available for > N days
+
+// Phone check 2 Dec: start of today (local). "Late" / "overdue" means the delivery date is before today,
+// so Home and Orders agree, and an order due today is not counted as late.
+function _ordDay0(){ var d=new Date(); d.setHours(0,0,0,0); return d; }

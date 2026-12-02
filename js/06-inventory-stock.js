@@ -299,9 +299,10 @@ function renderDash(){
     if(!_ncEl){ _ncEl = document.createElement('div'); _ncEl.id = 'dash-nocost-note'; todayEl.parentNode.insertBefore(_ncEl, todayEl.nextSibling); }
     var _ncN = canSeeProfit() ? (S.products||[]).filter(function(p){ return !(p.costRate > 0); }).length : 0;
     var _ncS = _ncN ? (S.sales||[]).filter(saleCostMissing).length : 0;
-    _ncEl.innerHTML = _ncN ? '<div class="card" style="border:1px solid var(--warning);margin:8px 0;"><div style="font-size:13px;color:var(--text2);">'+
+    // Phone check 2 Dec: the button sat inline, in the middle of the wrapped sentence. Text first, button on its own row.
+    _ncEl.innerHTML = _ncN ? '<div class="card" style="border:1px solid var(--warning);margin:8px 0;"><div style="font-size:13px;color:var(--text2);line-height:1.45;">'+
       '<b>'+_ncN+' product'+(_ncN===1?' has':'s have')+' no cost price.</b> '+(_ncS ? _ncS+' sale'+(_ncS===1?' is':'s are')+' marked "cost missing" and left out of profit. ' : 'Profit on sales of '+(_ncN===1?'it':'them')+' will be left out until you add the cost. ')+
-      '<button class="btn btn-sm" onclick="showNoCostProducts()">Show them</button></div></div>' : '';
+      '</div><div style="margin-top:10px;"><button class="btn btn-sm" onclick="showNoCostProducts()">Show them</button></div></div>' : '';
   }
 
   // ── 3. BUSINESS SNAPSHOT (the 4 numbers before any decision) ────
