@@ -925,6 +925,20 @@ function dbSweepRestatements(cb){
   _dbCommit(snap, function(err){ if(cb) cb(err, err ? 0 : dirty.length); });
 }
 
+// Safe restore (audit fix 16): after a backup is restored, the closed days' frozen
+// baselines may no longer match the restored bills. Without this, opening the Day Book
+// would post a fake "Correction" cash entry on today. Re-baseline IN MEMORY, post nothing:
+// the closes' own closing figures are untouched. Returns how many days were re-baselined.
+function dbRebaselineCloses(){
+  var n = 0;
+  if(!S.dayBook) return 0;
+  (S.dayBook.closes||[]).forEach(function(close){
+    var t = dbAutoTotals(close.date);
+    if(t.in !== close.autoIn || t.out !== close.autoOut){ close.autoIn = t.in; close.autoOut = t.out; n++; }
+  });
+  return n;
+}
+
 // ── UI (Batch E) ──────────────────────────────────────────────────────
 // Everything below reads/writes the DOM. None of it is covered by the
 // regression suite — there is no browser automation in this repo. The

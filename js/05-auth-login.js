@@ -1374,77 +1374,176 @@ function importBackup(){
   document.getElementById('backup-file-input').click();
 }
 
+// ── SAFE RESTORE (audit fix 16) ──────────────────────────────────────
+// A backup file is untrusted input. A restore therefore (1) checks the file
+// belongs to THIS shop and is well formed, BEFORE touching anything, (2) builds
+// the replacement lists in a copy, (3) downloads a safety copy of today's data,
+// (4) swaps the copy in, and if the cloud save then fails puts everything back,
+// and (5) never posts a "Correction" cash entry on today's Day Book.
+var BACKUP_LIST_KEYS = ['products','sales','orders','girvi','customers','purchases','suppliers',
+  'karigars','karigarPayments','kgJobs','kgLedger','kgSalary','kgPurities','kgAgreements','kgRoutes','kgParked',
+  'stockMovements','voidedInvNos','voidedSales','advanceReceipts','activityLog','auditLog','purchaseAuditLog'];
+var BACKUP_OBJECT_KEYS = ['rates','purchaseCfg','girviCfg','waRules','dayBook'];
+// Counters only ever move up: a restore must not hand out an invoice, sale or
+// order number that was already issued after the backup was taken.
+var BACKUP_COUNTER_KEYS = ['nextKgJobNo','nextId','nextSaleId','nextInvNo','nextOrdId','nextGirviId','nextPurchaseId','nextPurchaseBillNo'];
+
+// Pure: returns {ok:true, unknownShop:bool, counts:{...}} or {ok:false, msg:'plain words'}.
+function backupCheck(parsed, shopId){
+  if(!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !parsed.data || typeof parsed.data !== 'object' ||
+     typeof parsed.version !== 'string' || parsed.version.indexOf('jewelos') !== 0){
+    return {ok:false, msg:'This is not a JewelOS backup file.'};
+  }
+  var d = parsed.data, i, k;
+  var fileShop = parsed.shopId;
+  var unknownShop = (!fileShop || fileShop === 'unknown');
+  if(!unknownShop && shopId && String(fileShop) !== String(shopId)){
+    return {ok:false, msg:'This backup belongs to another shop' + (parsed.shopName ? ' ('+parsed.shopName+')' : '') + '. Nothing was changed.'};
+  }
+  for(i=0;i<BACKUP_LIST_KEYS.length;i++){
+    k = BACKUP_LIST_KEYS[i];
+    if(d[k] === undefined || d[k] === null) continue;
+    if(!Array.isArray(d[k])) return {ok:false, msg:'The backup is damaged ("'+k+'" is not a list). Nothing was changed.'};
+    if(k !== 'voidedInvNos'){
+      for(var j=0;j<d[k].length;j++){
+        if(!d[k][j] || typeof d[k][j] !== 'object') return {ok:false, msg:'The backup is damaged (a bad row in "'+k+'"). Nothing was changed.'};
+      }
+    }
+  }
+  for(i=0;i<BACKUP_OBJECT_KEYS.length;i++){
+    k = BACKUP_OBJECT_KEYS[i];
+    if(d[k] === undefined || d[k] === null) continue;
+    if(typeof d[k] !== 'object' || Array.isArray(d[k])) return {ok:false, msg:'The backup is damaged ("'+k+'" is wrong). Nothing was changed.'};
+  }
+  if(d.dayBook){
+    if((d.dayBook.entries !== undefined && !Array.isArray(d.dayBook.entries)) || (d.dayBook.closes !== undefined && !Array.isArray(d.dayBook.closes))){
+      return {ok:false, msg:'The backup is damaged (Day Book). Nothing was changed.'};
+    }
+  }
+  for(i=0;i<BACKUP_COUNTER_KEYS.length;i++){
+    k = BACKUP_COUNTER_KEYS[i];
+    if(d[k] !== undefined && d[k] !== null && !(typeof d[k] === 'number' && isFinite(d[k]) && d[k] >= 0)){
+      return {ok:false, msg:'The backup is damaged ("'+k+'" is not a number). Nothing was changed.'};
+    }
+  }
+  // A restore swaps whole lists. A file with no bills AND no stock is not a real backup of a working shop.
+  if(!Array.isArray(d.products) || !Array.isArray(d.sales)){
+    return {ok:false, msg:'The backup has no stock or bills list, so it cannot be used. Nothing was changed.'};
+  }
+  var seen = {};
+  for(i=0;i<d.sales.length;i++){
+    var sid = d.sales[i].id;
+    if(sid === undefined || sid === null) continue;
+    if(seen[sid]) return {ok:false, msg:'The backup is damaged (the same bill appears twice). Nothing was changed.'};
+    seen[sid] = 1;
+  }
+  return {ok:true, unknownShop:unknownShop, counts:{
+    products:d.products.length, sales:d.sales.length,
+    orders:(d.orders||[]).length, girvi:(d.girvi||[]).length, customers:(d.customers||[]).length
+  }};
+}
+
+// Swaps the backup into S. Returns a "put it all back" function. Nothing is
+// saved here. Everything the swap can touch is remembered first, so a failed
+// save can undo the whole restore and not leave it half applied.
+function backupApply(parsed){
+  var keys = BACKUP_LIST_KEYS.concat(BACKUP_OBJECT_KEYS).concat(BACKUP_COUNTER_KEYS);
+  var prev = {}, i;
+  for(i=0;i<keys.length;i++) prev[keys[i]] = S[keys[i]];
+  prev.dayBook = S.dayBook ? JSON.parse(JSON.stringify(S.dayBook)) : S.dayBook;   // the re-baseline below edits closes in place
+  var d = parsed.data;
+  // Restore every list the export writes. An older backup lacks some lists: the current one is kept, not blanked.
+  if(d.products)   S.products    = d.products;
+  if(d.sales)      S.sales       = d.sales;
+  if(d.orders)     S.orders      = d.orders;
+  if(d.girvi)      S.girvi       = d.girvi;
+  if(d.customers)  S.customers   = d.customers;
+  if(d.purchases)  S.purchases   = d.purchases;
+  if(d.suppliers)  S.suppliers   = d.suppliers;
+  if(d.karigars)        S.karigars        = d.karigars;
+  if(d.karigarPayments) S.karigarPayments = d.karigarPayments;
+  if(d.kgJobs)     S.kgJobs     = d.kgJobs;
+  if(d.kgLedger)   S.kgLedger   = d.kgLedger;
+  if(d.kgSalary)   S.kgSalary   = d.kgSalary;
+  if(d.kgPurities) S.kgPurities = d.kgPurities;
+  if(d.kgAgreements) S.kgAgreements = d.kgAgreements;
+  if(d.kgRoutes)   S.kgRoutes   = d.kgRoutes;
+  if(d.kgParked)   S.kgParked   = d.kgParked;
+  if(d.nextKgJobNo) S.nextKgJobNo = d.nextKgJobNo;
+  if(d.rates)      S.rates       = d.rates;
+  if(d.purchaseCfg)S.purchaseCfg = d.purchaseCfg;
+  if(d.girviCfg)   S.girviCfg    = Object.assign({}, S.girviCfg, d.girviCfg);
+  if(d.waRules)    S.waRules     = d.waRules;
+  if(d.dayBook)    S.dayBook     = d.dayBook;
+  if(d.stockMovements)   S.stockMovements   = d.stockMovements;
+  if(d.voidedInvNos)     S.voidedInvNos     = d.voidedInvNos;
+  if(d.voidedSales)      S.voidedSales      = d.voidedSales;
+  if(d.advanceReceipts)  S.advanceReceipts  = d.advanceReceipts;
+  if(d.activityLog)      S.activityLog      = d.activityLog;
+  if(d.auditLog)         S.auditLog         = d.auditLog;
+  if(d.purchaseAuditLog) S.purchaseAuditLog = d.purchaseAuditLog;
+  if(d.nextId)     S.nextId      = d.nextId;
+  if(d.nextSaleId) S.nextSaleId  = d.nextSaleId;
+  if(d.nextInvNo)  S.nextInvNo   = d.nextInvNo;
+  if(d.nextOrdId)  S.nextOrdId   = d.nextOrdId;
+  if(d.nextGirviId)S.nextGirviId = d.nextGirviId;
+  if(d.nextPurchaseId)     S.nextPurchaseId     = d.nextPurchaseId;
+  if(d.nextPurchaseBillNo) S.nextPurchaseBillNo = d.nextPurchaseBillNo;
+  normaliseData();
+  // Counters only move up: never hand out an invoice, sale or order number issued after the backup was taken.
+  for(i=0;i<BACKUP_COUNTER_KEYS.length;i++){
+    var ck = BACKUP_COUNTER_KEYS[i];
+    if((Number(prev[ck])||0) > (Number(S[ck])||0)) S[ck] = prev[ck];
+  }
+  // The restored bills may differ from the closed days' frozen totals. Re-baseline silently:
+  // the sweep would otherwise post a fake "Correction" cash entry on today.
+  if(typeof dbRebaselineCloses === 'function') dbRebaselineCloses();
+  return function undo(){
+    for(var j=0;j<keys.length;j++){ S[keys[j]] = prev[keys[j]]; }
+    S.dayBook = prev.dayBook;
+    saveCache();
+  };
+}
+
 function processBackupFile(input){
   if(!ownerGate()){ try{ input.value=''; }catch(e){} return; }
   var file = input.files[0];
   if(!file) return;
-  safeConfirm('Restore from backup?','This will REPLACE your current data. A cloud save will be triggered immediately.',function(){
-    var reader = new FileReader();
-    reader.onload = function(e){
-      try{
-        var parsed = JSON.parse(e.target.result);
-        if(!parsed.data || !parsed.version || !parsed.version.startsWith('jewelos')){
-          toast('\u26a0 Invalid backup file');
+  var reader = new FileReader();
+  reader.onload = function(e){
+    var parsed, chk;
+    try{ parsed = JSON.parse(e.target.result); }
+    catch(ex){ toast('⚠ Could not read the backup file. Nothing was changed.'); try{ input.value=''; }catch(e2){} return; }
+    chk = backupCheck(parsed, SAAS.shop ? SAAS.shop.id : null);
+    try{ input.value=''; }catch(e3){}
+    if(!chk.ok){ toast('⚠ ' + chk.msg); return; }
+    var c = chk.counts;
+    var summary = 'This will REPLACE your current data with the backup'+(parsed.exportedAt ? ' from '+String(parsed.exportedAt).slice(0,10) : '')+
+      ' ('+c.sales+' bills, '+c.products+' stock items, '+c.customers+' customers, '+c.orders+' orders, '+c.girvi+' girvi). '+
+      'A copy of your current data will download first, so you can go back.'+
+      (chk.unknownShop ? ' This file does not say which shop it is from. Only continue if you are sure it is yours.' : '');
+    safeConfirm('Restore from backup?', summary, function(){
+      // 1. Safety copy of what is here now. No copy, no restore.
+      try{ downloadBackupFile(buildBackupPayload()); }
+      catch(ex2){ toast('⚠ Could not make a safety copy first, so nothing was changed.'); return; }
+      // 2. Swap in, 3. save, 4. put everything back if the save fails.
+      var undo;
+      try{ undo = backupApply(parsed); }
+      catch(ex3){ toast('⚠ Could not apply the backup: '+ex3.message+'. Nothing was changed.'); return; }
+      saasActivityLog('backup', 'Data restored from backup: '+file.name);
+      saveToCloud(function(err){
+        if(err){
+          undo();
+          if(typeof renderDash === 'function') renderDash();
+          if(err.message !== 'version-conflict') toast('⚠ Restore did not save, so your data is back as it was. Check the connection and try again.');
           return;
         }
-        var d = parsed.data;
-        // Restore every list the export writes. This used to stop after rates,
-        // so customers/purchases/suppliers/stock history kept whatever was in
-        // memory — then saveToCloud() below pushed that over the cloud copy,
-        // which is how a "restore" could destroy the records it was protecting.
-        if(d.products)   S.products    = d.products;
-        if(d.sales)      S.sales       = d.sales;
-        if(d.orders)     S.orders      = d.orders;
-        if(d.girvi)      S.girvi       = d.girvi;
-        if(d.customers)  S.customers   = d.customers;
-        if(d.purchases)  S.purchases   = d.purchases;
-        if(d.suppliers)  S.suppliers   = d.suppliers;
-        if(d.karigars)        S.karigars        = d.karigars;
-        if(d.karigarPayments) S.karigarPayments = d.karigarPayments;
-        // Karigar V2: an older backup has none of these, and then the current
-        // V2 records are kept rather than blanked.
-        if(d.kgJobs)     S.kgJobs     = d.kgJobs;
-        if(d.kgLedger)   S.kgLedger   = d.kgLedger;
-        if(d.kgSalary)   S.kgSalary   = d.kgSalary;
-        if(d.kgPurities) S.kgPurities = d.kgPurities;
-        if(d.kgAgreements) S.kgAgreements = d.kgAgreements;
-        if(d.kgRoutes)   S.kgRoutes   = d.kgRoutes;
-        if(d.kgParked)   S.kgParked   = d.kgParked;
-        if(d.nextKgJobNo) S.nextKgJobNo = d.nextKgJobNo;
-        if(d.rates)      S.rates       = d.rates;
-        if(d.purchaseCfg)S.purchaseCfg = d.purchaseCfg;
-        if(d.girviCfg)   S.girviCfg    = Object.assign({}, S.girviCfg, d.girviCfg);
-        if(d.waRules)    S.waRules     = d.waRules;
-        if(d.dayBook)    S.dayBook     = d.dayBook;
-        if(d.stockMovements)   S.stockMovements   = d.stockMovements;
-        if(d.voidedInvNos)     S.voidedInvNos     = d.voidedInvNos;
-        if(d.voidedSales)      S.voidedSales      = d.voidedSales;
-        if(d.advanceReceipts)  S.advanceReceipts  = d.advanceReceipts;
-        if(d.activityLog)      S.activityLog      = d.activityLog;
-        if(d.auditLog)         S.auditLog         = d.auditLog;
-        if(d.purchaseAuditLog) S.purchaseAuditLog = d.purchaseAuditLog;
-        if(d.nextId)     S.nextId      = d.nextId;
-        if(d.nextSaleId) S.nextSaleId  = d.nextSaleId;
-        if(d.nextInvNo)  S.nextInvNo   = d.nextInvNo;
-        if(d.nextOrdId)  S.nextOrdId   = d.nextOrdId;
-        if(d.nextGirviId)S.nextGirviId = d.nextGirviId;
-        if(d.nextPurchaseId)     S.nextPurchaseId     = d.nextPurchaseId;
-        if(d.nextPurchaseBillNo) S.nextPurchaseBillNo = d.nextPurchaseBillNo;
-        normaliseData();
-        saasActivityLog('backup', 'Data restored from backup: '+file.name);
-        saveToCloud(function(err){
-          if(!err){ renderDash(); toast('\u2705 Data restored and synced!'); }
-          else { toast('\u26a0 Restored locally — cloud sync failed'); renderDash(); }
-        });
-      }catch(ex){
-        toast('\u26a0 Could not read backup file: '+ex.message);
-      }
-      input.value = '';
-    };
-    reader.readAsText(file);
-  },true);
-  input.value='';
-  return;
+        renderDash();
+        toast('✅ Data restored and synced! A copy of the earlier data was downloaded.');
+      });
+    },true);
+  };
+  reader.readAsText(file);
 }
 
 // ── WHATSAPP INTEGRATION ─────────────────────────────────────────────
