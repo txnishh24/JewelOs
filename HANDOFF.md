@@ -94,6 +94,8 @@ Source: `audit-report/modules/GIRVI-REVIEW.md` (PR #19) and `audit-report/FINAL-
 - **Not verified:** `npm run test:e2e` (cloud cannot reach the backend); a real phone or 360/390px look (only change on screen is an existing confirm dialog and a toast, no new layout); sql tests (not run); `jewelos-bug-pattern-reviewer` was not run as a separate agent.
 - **Not fixed, still open:** G4 late penalty not booked, G5 renewal hides interest income, G6-G8 role checks, G11 closed-loan customer interest keeps growing on screen, renewal `startDate` UTC day (DB-2), Reports "girvi lent" still counts renewal principal (`calcCashFlow`). If the renewal principal is below what was owed, the cash the customer pays is not recorded anywhere.
 
+- **e2e (3 Dec, run on Tanish's PC, test shop 77c4aefe, PR commit c2ee57f):** 41 passed, 2 failed of 43; Girvi specs passed. `purchase.spec.js` (part-paid cash purchase) failed twice on the PR and also failed on origin/main (98d74b2) in the same overlapping window, then PASSED when run alone on main (1/1). `sale.spec.js` (cash sale) failed once on "Rates saved", passed on re-run. Likely cause: other e2e runs sharing the one test shop at the same time (a conflicting save rolls the bill back and shows a different message). Not proven. The PR has not had one clean full run on a quiet shop. Rule: never run two e2e runs against 77c4aefe at once.
+
 → FOR COWORK: nothing - FYI only.
 → FOR TANISH: review the draft PR; say "merge" to merge. Deploy is separate; say "deploy" when you want it live. After deploy, run e2e from E:\jewelos.
 
