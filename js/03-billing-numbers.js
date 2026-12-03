@@ -1080,6 +1080,7 @@ function filterSalesByMonth(yr,mo){
   });
 }
 function exportMonthCSV(){
+  if(!isManager()){ toast('Only the owner or a manager can export'); return; }   // Reports audit R-6: these files carry customer phones, GSTINs and balances
   var ms=filterSalesByMonth(repYear,repMonth);
   if(!ms.length){toast('No sales this month to export');return;}
   var rows=[['Invoice','Date','Customer','Phone','Items','Weight','Payment','Total','Balance']];
@@ -1106,6 +1107,7 @@ function exportMonthCSV(){
 // Generates B2C summary CSV compatible with GST portal upload
 // Format: GSTIN, Invoice No, Date, Customer GSTIN, Taxable Value, CGST, SGST, IGST, Total
 function exportGSTR1(){
+  if(!isManager()){ toast('Only the owner or a manager can export'); return; }   // Reports audit R-6: these files carry customer phones, GSTINs and balances
   var sales = (S.sales||[]).filter(function(s){ return (parseFloat(s.gst)||0) > 0; });
   if(!sales.length){ toast('No GST sales found in current data'); return; }
 
@@ -1128,6 +1130,7 @@ function exportGSTR1(){
 }
 
 function exportGSTR1Month(ym){
+  if(!isManager()){ toast('Only the owner or a manager can export'); return; }   // Reports audit R-6: these files carry customer phones, GSTINs and balances
   // ym = 'YYYY-MM'
   var sales = (S.sales||[]).filter(function(s){
     return (parseFloat(s.gst)||0) > 0 && s.date && dbDayKey(s.date).slice(0,7) === ym; // local IST month
@@ -1165,12 +1168,14 @@ function _doGSTR1Export(sales, label){
     var cgst = isIGST ? 0 : gstAmt / 2;
     var sgst = isIGST ? 0 : gstAmt / 2;
 
-    var invDate = s.date || '';
-    // Format date as DD-MM-YYYY for GST portal
-    if(invDate && invDate.indexOf('-') > -1){
-      var parts = invDate.split('-');
-      if(parts.length === 3) invDate = parts[2]+'-'+parts[1]+'-'+parts[0];
-    }
+    // Format date as DD-MM-YYYY for GST portal, from the bill's local day (dbDayKey: the device's own
+    // calendar day, IST on an Indian shop's phone; same rule as the month filter above).
+    // s.date is a full UTC ISO string (billDateISO), so splitting it on '-'
+    // wrote '30T19:00:00.000Z-11-2026' (Reports audit R-1, 2 Dec 2026), and a
+    // bill made before 05:30 IST would also have carried the previous UTC day.
+    var invDate = '';
+    var invDay = s.date ? dbDayKey(s.date) : '';
+    if(invDay){ var parts = invDay.split('-'); invDate = parts[2]+'-'+parts[1]+'-'+parts[0]; }
 
     rows.push([
       shopGSTIN,
@@ -1267,6 +1272,8 @@ function renderReports(entrance){
 
   var _showP = canSeeProfit();   // R26: profit, cost, margin and P&L are the owner's only
   var _noCosts = _showP && shopHasNoCosts();   // R33: no product has a cost: no profit figure anywhere
+  var _lim = isStaff();   // Reports audit R-6: staff and read-only see no receivables and no girvi here, same as the Dashboard (R26/R27)
+  var _gstCard = document.getElementById('gstr1-month-btns'); if(_gstCard && _gstCard.parentNode && _gstCard.parentNode.style) _gstCard.parentNode.style.display = _lim ? 'none' : '';
   // ── Key metrics row ──
   var rm=document.getElementById('rep-metrics');
   if(rm) rm.innerHTML=
@@ -1274,7 +1281,7 @@ function renderReports(entrance){
     (_noCosts ? '<div class="metric"><div class="metric-label">Profit</div><div class="metric-value" style="font-size:14px;color:var(--warning);">'+NO_COST_MSG+'</div><div class="metric-sub"><a href="#" class="text-link" onclick="showNoCostProducts();return false;">'+(S.products||[]).length+' products have no cost</a></div></div>' : _showP ? '<div class="metric"><div class="metric-label">Profit</div><div class="metric-value" style="color:'+(mProfit.netProfit>=0?'var(--success)':'var(--danger)')+'">'+fmt(mProfit.netProfit)+'</div><div class="metric-sub">net of expenses'+(mProfit.noCostCount ? '<br><span style="color:var(--warning);">'+mProfit.noCostCount+' sale'+(mProfit.noCostCount===1?'':'s')+' with cost missing left out</span>' : '')+'</div></div>' : '')+
     '<div class="metric"><div class="metric-label">GST Collected</div><div class="metric-value">'+fmt(mProfit.gst)+'</div><div class="metric-sub">govt portion'+(mProfit.refundGst>0?'<br>Net of '+fmt(mProfit.refundGst)+' GST on refunds. Not in the GSTR-1 export — issue credit notes separately.':'')+'</div></div>'+
     '<div class="metric"><div class="metric-label">Total Collected</div><div class="metric-value" style="color:var(--success)">'+fmt(cf.cashIn)+'</div><div class="metric-sub">cash + UPI + card — not the same as Day Book’s cash-only "Cash In"</div></div>'+
-    '<div class="metric"><div class="metric-label">Credit Given</div><div class="metric-value" style="color:var(--danger)">'+fmt(cf.credit)+'</div><div class="metric-sub">pending this month</div></div>'+
+    (_lim ? '' : '<div class="metric"><div class="metric-label">Credit Given</div><div class="metric-value" style="color:var(--danger)">'+fmt(cf.credit)+'</div><div class="metric-sub">pending this month</div></div>')+
     '<div class="metric"><div class="metric-label">Net Cash</div><div class="metric-value" style="color:'+(cf.netCash>=0?'var(--success)':'var(--danger)')+'">'+fmt(cf.netCash)+'</div><div class="metric-sub">in \u2212 out</div></div>';
 
   // ── 6-month revenue + profit chart ──
@@ -1391,7 +1398,7 @@ function renderReports(entrance){
       return '<tr'+rowCls+'><td style="font-weight:600">'+escHtml(s.invNo||'')+'</td><td>'+fmtDate(s.date)+'</td><td>'+escHtml(s.customer||'Walk-in')+'</td>'+
         '<td>'+q+'</td><td>'+fmtW(w)+'</td><td>'+escHtml(modes||'\u2014')+'</td>'+
         '<td style="font-weight:700;color:var(--gold-dark);">'+fmt(t.grand)+'</td>'+
-        '<td style="color:'+(t.bal>0?'var(--danger)':'var(--success)')+'">'+(t.bal>0?fmt(t.bal):'\u2713')+'</td>'+
+        (_lim ? '<td>\u2014</td>' : '<td style="color:'+(t.bal>0?'var(--danger)':'var(--success)')+'">'+(t.bal>0?fmt(t.bal):'\u2713')+'</td>')+   // R-6: no per-bill balance for staff / read-only
         '<td class="col-stick-r"><button class="btn btn-sm" onclick="showSaleInvoice(\''+jsAttrEsc(s.id)+'\')">View</button></td></tr>';
     }).join('')
     ||'<tr><td colspan="9"><div class="empty">No sales this month — naya bill banane ke liye Sale par jao</div></td></tr>';
@@ -1416,7 +1423,7 @@ function renderReports(entrance){
           '<div style="text-align:right;">'+
             '<div style="font-weight:700;color:var(--gold-dark);">'+fmt(cu.rev)+'</div>'+
             (_showP && !shopHasNoCosts() ? (cu.unk>=cu.count ? '<div style="font-size:11px;color:var(--warning);">Profit: cost missing</div>' : '<div style="font-size:11px;color:var(--success);">Profit: '+fmt(Math.round(cu.profit))+(cu.unk>0?' <span style="color:var(--warning);">('+plural(cu.unk,'sale')+' cost missing)</span>':'')+'</div>') : '')+
-            (cu.pending>0?'<div style="font-size:11px;color:var(--danger);">Due: '+fmt(cu.pending)+'</div>':'<div style="font-size:11px;color:var(--success);">\u2713 Cleared</div>')+
+            (_lim ? '' : cu.pending>0?'<div style="font-size:11px;color:var(--danger);">Due: '+fmt(cu.pending)+'</div>':'<div style="font-size:11px;color:var(--success);">\u2713 Cleared</div>')+
           '</div></div>';
       }).join('');
     } else {
@@ -1426,7 +1433,9 @@ function renderReports(entrance){
 
   // ── Pending aging ──
   var agingEl=document.getElementById('rep-aging');
-  if(agingEl){
+  if(agingEl && agingEl.parentNode && agingEl.parentNode.style) agingEl.parentNode.style.display = _lim ? 'none' : '';
+  if(agingEl && _lim) agingEl.innerHTML = '';
+  else if(agingEl){
     var pendingSales=S.sales.filter(function(s){return calcSaleTotals(s).bal>0;});
     pendingSales.sort(function(a,b){return getAgingDays(b)-getAgingDays(a);});
     if(pendingSales.length){
@@ -1455,8 +1464,10 @@ function renderReports(entrance){
       rp.appendChild(gd); girviRepEl=document.getElementById('rep-girvi');
     }
   }
-  if(girviRepEl){
-    var gList=(S.girvi||[]).filter(function(g){return g.status!=='closed';});
+  if(girviRepEl && girviRepEl.parentNode && girviRepEl.parentNode.style) girviRepEl.parentNode.style.display = _lim ? 'none' : '';
+  if(girviRepEl && _lim) girviRepEl.innerHTML = '';
+  else if(girviRepEl){
+    var gList=(S.girvi||[]).filter(function(g){return !g._deleted && g.status!=='closed';});   // R-5: archived loans left out, same as the Dashboard
     var totalOut=gList.reduce(function(s,g){return s+girviOutstanding(g);},0);
     var totalInt=gList.reduce(function(s,g){return s+girviInterestAccrued(g);},0);
     var highRisk=gList.filter(function(g){return girviLTV(g)>0.85;}).length;

@@ -2293,6 +2293,7 @@ function calcCashFlow(fromDate, toDate){
 
   // Girvi loan flows
   (S.girvi||[]).forEach(function(g){
+    if(g._deleted) return;   // Reports audit R-5: an archived (deleted) loan is left out, same as the Dashboard
     var d = new Date(g.startDate||g.createdAt);
     if(d >= from && d <= to){
       girviOut += parseFloat(g.principal)||0;
@@ -2972,6 +2973,7 @@ function calcMonthProfit(year, month){
   });
   // Add girvi interest income for the month
   (S.girvi||[]).forEach(function(g){
+    if(g._deleted) return;   // Reports audit R-5: an archived (deleted) loan is left out, same as the Dashboard
     // Use the ledger walk's per-payment interest/principal split (computed
     // at the time each payment actually happened) instead of comparing
     // against today's live accrued-interest figure — the old approach could
@@ -3011,6 +3013,7 @@ function calcAllTimeProfit(){
   // all-time figure is sales-only and can read lower than a single month
   // that has interest in it (batch28 device pass, 23 Sep 2026 HANDOFF entry).
   (S.girvi||[]).forEach(function(g){
+    if(g._deleted) return;   // Reports audit R-5: an archived (deleted) loan is left out, same as the Dashboard
     girviLedgerState(g).payments.forEach(function(p){
       totalRevenue += p.interestPortion;
       totalProfit  += p.interestPortion; // interest is pure profit -- no cost

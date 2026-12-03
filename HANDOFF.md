@@ -81,6 +81,18 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-03 (two-hundred-and-fifty-fifth entry; number may clash with other threads' entries) - Claude Code (cloud session) - Reports fixes R-1, R-5, R-6 from the Reports audit. Branch `claude/project-thread-vyrinu`, PR #15, NOT merged, NOT deployed
+
+- Tanish said "go" on three small fixes from `audit-report/modules/REPORTS-REVIEW.md` (same PR #15 as the audit report).
+- R-1: GSTR-1 CSV invoice date was `30T19:00:00.000Z-11-2026` on every bill; now `DD-MM-YYYY` of the bill's local day (`dbDayKey`), `js/03-billing-numbers.js` `_doGSTR1Export`.
+- R-5: archived (deleted) girvi loans left out of `calcCashFlow`, `calcMonthProfit`, `calcAllTimeProfit` (`js/01`), the Reports Girvi Portfolio (`js/03`) and the PDF girvi total (`js/07`). Same rule as the Dashboard. Girvi interest engine untouched.
+- R-6: staff/read-only (`isStaff()`) no longer see Credit Given, customer dues, per-bill balance, Pending Aging, Girvi Portfolio or the GST export card on Reports; `exportMonthCSV`, `exportGSTR1`, `exportGSTR1Month` refuse non-managers. Client-side only, like every role gate.
+- Tests: 6 new regression tests (fail on old code, pass now). `TZ=Asia/Kolkata node tests/regression.test.js` 592/0 (590/2 under UTC: the two known IST-clock tests). karigar-v2 344/0, karigar-ledger-client 91/0, edge-functions 94/0, SQL tests pass. checks: backup-check OK, roundtrip PASS, making-basis PASS; scope/handlers/css/unquoted-args hit lists unchanged; ids +1 lookup (the new `gstr1-month-btns` read), no new missing id.
+- NOT verified: `npm run test:e2e` (no backend from the cloud), phone/screen click-through, live data.
+- R-2/R-3 (Total Collected / Net Cash dating) and R-4 (delete rewrites a month) left for Stage 2 of `audit-report/FINAL-INTEGRATION-AUDIT.md` (PR #25).
+- → FOR COWORK: nothing — FYI only.
+- → FOR TANISH: merge PR #15; then in Claude Code run `npm run test:e2e` before the next deploy.
+
 ### 2026-12-02 (two-hundred-and-fifty-fourth entry) - Claude Code (cloud session) - fixes for the 253rd entry's phone-check findings. Branch `claude/project-thread-s3frbm`, PR #7, NOT merged, NOT deployed
 
 - **Day Book amounts cut off (index.html):** the tile-figure scaling (`clamp(16px,5.4vw,28px)`) stopped at 380px, so 390px phones got 28px and 8-digit amounts spilled. Now applies up to 599px (two tiles per row). Checked locally: "₹1,23,45,678" fits at 360 and 390.
