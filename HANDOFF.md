@@ -93,6 +93,27 @@ or re-add tier UI.
 
 → FOR COWORK: queue P3 in the wave 1 e2e run on shop 77c4aefe; tell Tanish only the PR needs merging.
 → FOR TANISH: merge the PR when ready. No deploy needed yet.
+### 2026-12-03 (Lane 2 package S1 entry; number may clash after merges) - Claude Code (cloud session) - S1 server role list (fix 19, code only). Branch `claude/r36-role-check`, draft PR, NOT merged, NOT deployed
+
+- **What:** `supabase/functions/store-proxy/role-check.ts` now also guards `voidedSales` and `advanceReceipts` (P0's keys). `voidedSales`: staff add nothing; a manager adds a record only for a bill that leaves `sales` in the same save, with the same invoice number; stored records are never removed or edited. `advanceReceipts`: staff and manager may add a receipt with a real amount above zero; a reversal receipt is manager only; stored receipts are never removed or edited. Missing key = empty list (old phones). Owner is unchanged.
+- **R36 branch:** the R36 rules are already in `main` (the branch was never on GitHub), so this branch starts from `main` bfccb30. The older R36 fix list (`docs/R36-FIX-QUEUE.md`, F1-F8) is NOT part of this PR.
+- **Not changed:** `ROLE_CHECK_MODE` stays `log`, no deploy, no migration, no client code, no new module.
+- **Tests:** new `tests/pkg-role-allowlist.test.js` (17 tests, runs inside check.bat's pkg loop). edge-functions 94 pass, regression 618 pass (TZ=Asia/Kolkata), karigar 344 + 91, pkg-data-keys 7, `checks/` scripts ran.
+- **Known, not mine:** `tests/role-check.test.mjs` has 1 failing test ("manager edits ... refund landed") on plain `main` too (49 pass, 1 fail before and after this change). Needs its own look.
+- **NOT verified:** `npm run test:e2e` (cannot run from the cloud), real phone, the rules against real P5/P6 saves (they do not exist yet; P5/P6 must be checked against these rules when built), `check.bat` itself (Windows; I ran its steps by hand).
+- → FOR COWORK: tell P5 (void) and P6 (advance) threads to run `tests/pkg-role-allowlist.test.js` and match these rules (`voidedSales` record needs the same `id` and `invNo` as the removed bill; receipts need `id` and `amount` > 0). Look into the 1 failing test in `role-check.test.mjs`.
+- → FOR TANISH: merge when ready. Nothing runs until `store-proxy` is deployed (needs your yes, later). After deploy it only logs; do not set `enforce` until the logs run clean for a week.
+
+### 2026-12-03 (Lane 2 package P8 entry; number may clash after merges) - Claude Code (cloud session) - P8 Girvi phone clean-up (fix 12, Girvi part). Branch `claude/p8-girvi-phone`, PR open, not merged, not deployed.
+
+- **What (`js/08` only):** a Girvi loan's phone is now kept as bare 10 digits. Old loans typed as "+91 98200 33333" or "09820033333" are tidied in memory when the Girvi screen opens (reaches the cloud on the next normal save); the number as typed is kept once in `phoneAsTyped`. Landlines and short numbers are never changed, only flagged "check number". Phones show as "98200 33333". Edit loan now stores clean digits and refuses a new bad number (an old loan with an odd number can still be edited if the number is left alone). WhatsApp receipt uses the clean number.
+- **Bug found on the way:** in the Girvi list search, typing a name matched every loan (the phone test compared against an empty digit string). Now phone matches only on digits.
+- **Why it matters:** a loan typed with "+91" was missing from that customer's totals (audit probe W4). Cleaning the stored phone fixes that without touching `js/01`.
+- **Not done (outside js/08):** a NEW loan is saved by `saveGirviEntry` in `js/07`, so it keeps the typed form until the Girvi screen is opened once; the customer totals in `js/01` still compare raw strings (P7 should use `normPhone`).
+- **Tests:** new `tests/pkg-girvi-phones.test.js` (7). check.bat equivalents run in the cloud: syntax, regression 616 pass / 2 fail (same 2 time-zone failures as untouched main, box is UTC), karigar 344+91, edge-functions 94, pkg tests 7+7, AST checks. `sql-*.test.mjs` not run here.
+- **NOT verified:** `npm run test:e2e` (cloud cannot; Girvi path changed, so one run on 77c4aefe is needed). Only the new phone line was checked at 360 and 390 px in a headless browser (no sideways scroll); the real Girvi tab was not clicked through, and no real phone.
+- → FOR COWORK: include P8 in the wave-1 combined e2e on main; tell P7 to match Girvi by `normPhone`.
+- → FOR TANISH: merge when ready; after merge open Girvi on the test shop and look at a loan with a "+91" phone.
 
 ### 2026-12-03 (Lane 2 package P0 entry; number may clash after merges) - Claude Code (cloud session) - P0 data keys: `S.voidedSales` and `S.advanceReceipts` registered once. Branch `claude/project-thread-p5q16a`, draft PR, NOT merged, NOT deployed
 
