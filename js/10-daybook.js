@@ -31,6 +31,22 @@ var DB_CATS = {
   adjust:        {dir:null,  label:'Adjustment',        group:'system',   icon:'🔄', color:'var(--text3)'}
 };
 
+// Is this Day Book entry a shop expense (reduces profit)? Preset expense
+// categories always are. A typed Debit (otherOut) is an expense unless it
+// carries notExpense:true (audit DB-3). Financier payments are loan
+// repayments, not shop costs: new ones are flagged by finAddPayment, and
+// older ones are recognised by their note so the live data needs no migration.
+function dbIsExpenseEntry(e){
+  if(!e || e.voided) return false;
+  var c = DB_CATS[e.cat];
+  if(!c) return false;
+  if(c.group === 'expense') return true;
+  if(e.cat !== 'otherOut') return false;
+  if(e.notExpense === true) return false;
+  if(/^Paid to financier /.test(e.note || '')) return false;
+  return true;
+}
+
 // Icon/color for auto lines (docs/DAYBOOK-SPEC-v2.md §3.1) — keyed by
 // src, not DB_CATS, because an auto line's cat (e.g. 'sale-refund',
 // 'girvi-disbursement') is a free-form label, not a DB_CATS key.
@@ -228,7 +244,13 @@ function dbAutoLines(dateKey){
     if(String(g.id||'').indexOf('demo-') === 0) return;   // R28: sample records never reach the Day Book
     // C1: loan disbursement. Only posted when disburseMode is present —
     // never defaulted to Cash, that would retro-post historical loans.
-    if(dbDayKey(g.startDate) === dateKey && g.principal > 0){
+    if(dbDayKey(g.startDate) === dateKey && g.principal > 0 && g.renewedFrom && g.renewalCashOut != null){
+      // Renewal (audit G2): the old loan was rolled into this one, so no cash moved
+      // except any extra handed over. Loans renewed before this field existed keep the old line.
+      if(g.renewalCashOut > 0 && g.disburseMode != null && dbIsCash(g.disburseMode)){
+        lines.push({dir:'out', amount:dbRound(g.renewalCashOut), cat:'girvi-disbursement', label:'Loan '+(g.grvNo||'')+' renewal, extra cash given', src:'girvi', srcId:g.id, ref:g.grvNo||''});
+      }
+    } else if(dbDayKey(g.startDate) === dateKey && g.principal > 0){
       if(g.disburseMode == null){
         lines.push({dir:null, unknown:true, amount:dbRound(g.principal), cat:'girvi-disbursement-unknown', label:'Loan '+(g.grvNo||'')+' disbursed, mode not recorded', src:'girvi', srcId:g.id, ref:g.grvNo||''});
       } else if(dbIsCash(g.disburseMode)){
@@ -438,6 +460,12 @@ function dbMovementDatesInRange(loKey, hiKeyExclusive, loInclusive){
     }
   });
   (S.dayBook.entries||[]).forEach(function(e){ if(!e.voided && !e.acct) consider(e.date); });
+  // Karigar cash (E salary register, F order payments) posts lines in dbAutoLines,
+  // so its days must be walked here too. Missing them made the next opening too high
+  // and the next close show a false shortage (audit DB-1). dbNetMovement(d) decides
+  // what actually counts; here we only list the dates.
+  (S.kgSalary||[]).forEach(function(e){ consider(dbDayKey(e.date || e.ts)); });
+  (S.karigarPayments||[]).forEach(function(e){ consider(dbDayKey(e.date || e.ts)); });
   return Object.keys(set).sort();
 }
 
@@ -641,7 +669,7 @@ function dbCleanParty(party){
 }
 
 // party is last (after cb) so existing positional callers are unaffected.
-function dbAddEntry(dateKey, dir, amount, cat, note, cb, party, srcClose, acct){
+function dbAddEntry(dateKey, dir, amount, cat, note, cb, party, srcClose, acct, notExpense){
   if(isStaff()){ if(cb) cb(new Error('staff-blocked')); return; }   // R30 A2
   if(dir !== 'in' && dir !== 'out'){ if(cb) cb(new Error('invalid-dir')); return; }
   if(!(amount > 0)){ if(cb) cb(new Error('invalid-amount')); return; }
@@ -665,6 +693,7 @@ function dbAddEntry(dateKey, dir, amount, cat, note, cb, party, srcClose, acct){
   var cleanParty = dbCleanParty(party);
   if(cleanParty) entry.party = cleanParty;
   if(acct) entry.acct = acct;   // money went through this account, not the cash drawer
+  if(notExpense === true) entry.notExpense = true;   // a Debit that is not a shop cost (loan repayment, personal withdrawal): kept out of P&L
   if(srcClose) entry.srcClose = srcClose;   // R27: the close that posted this shortfall/excess; reopening that close reverses it
   S.dayBook.entries.push(entry);
   saasActivityLog('daybook', (dir==='in'?'Cash in ':'Expense ')+fmt(entry.amount)+' '+DB_CATS[cat].label+' on '+dateKey);
@@ -1323,6 +1352,8 @@ function dbOpenEntryModal(){
   }
   var acctEl = document.getElementById('db-entry-acct');
   if(acctEl) acctEl.innerHTML = '<option value="">Cash (drawer)</option>'+(!isOwner() ? [] : (S.dayBook.accounts||[])).map(function(a){ return '<option value="'+escHtml(a.id)+'">'+escHtml(a.name)+'</option>'; }).join('');
+  var neEl = document.getElementById('db-entry-notexp'); if(neEl) neEl.checked = false;
+  var neRow = document.getElementById('db-entry-notexp-row'); if(neRow) neRow.style.display = 'none';
   var amtEl = document.getElementById('db-entry-amt'); if(amtEl) amtEl.value = '';
   var noteEl = document.getElementById('db-entry-note'); if(noteEl) noteEl.value = '';
   var partyEl = document.getElementById('db-entry-party'); if(partyEl) partyEl.value = '';
@@ -1365,6 +1396,10 @@ function dbFillParty(custId){
 function dbSetEntryCat(cat, el){
   _dbEntryCat = cat;
   document.querySelectorAll('.db-cat-chip').forEach(function(b){ b.classList.toggle('active', b === el); });
+  // The "Not a shop expense" tick only makes sense for money out; clear it when switching to money in.
+  var neRow = document.getElementById('db-entry-notexp-row'), neBox = document.getElementById('db-entry-notexp');
+  if(neRow) neRow.style.display = (cat === 'otherOut') ? 'flex' : 'none';
+  if(neBox && cat !== 'otherOut') neBox.checked = false;
 }
 
 function dbSubmitEntry(){
@@ -1383,12 +1418,13 @@ function dbSubmitEntry(){
   var party = _dbEntryParty
     ? {name:_dbEntryParty.name, phone:_dbEntryParty.phone, customerId:_dbEntryParty.id}
     : (partyIsPhone ? {name:'', phone:partyText} : {name:partyText, phone:''});
+  var notExp = _dbEntryCat === 'otherOut' && !!((document.getElementById('db-entry-notexp')||{}).checked);
   dbAddEntry(dbUiDate(), DB_CATS[_dbEntryCat].dir, amt, _dbEntryCat, note, function(err){
     if(err){ toast('⚠ Could not save: '+dbErrText(err)); return; }
     document.getElementById('db-entry-modal').classList.remove('open');
     toast('✓ Entry saved');
     renderDayBook();
-  }, party, null, acct);
+  }, party, null, acct, notExp);
 }
 
 function dbOpenVoidModal(entryId){

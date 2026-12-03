@@ -85,7 +85,12 @@ function calcSaleTotals(sale){
     return s + (p.type==='reversal' ? -p.amount : p.amount);
   }, 0);
   var totalColl = creationColl + extraPaid;
-  return{gv:gv,mc:mc,dc:dc,sub:sub,taxable:taxable,gstAmt:gstAmt,disc:disc,grand:grand,adv:totalColl,bal:Math.max(0,grand-totalColl),ogv:ogv,pav:pav,nav:nav,creationColl:creationColl,extraPaid:extraPaid};
+  // SB-01: money handed back by refunds. A bill whose whole received amount has
+  // been refunded is a returned sale: it owes nothing. (It used to keep showing
+  // the old balance due after the refund, so the customer stayed in the dues list.)
+  var refunded = (sale.refunds||[]).reduce(function(s,r){ return s + (parseFloat(r.amount)||0); }, 0);
+  var fullyRefunded = refunded > 0 && refunded >= totalColl - 1;
+  return{gv:gv,mc:mc,dc:dc,sub:sub,taxable:taxable,gstAmt:gstAmt,disc:disc,grand:grand,adv:totalColl,bal:fullyRefunded?0:Math.max(0,grand-totalColl),ogv:ogv,pav:pav,nav:nav,creationColl:creationColl,extraPaid:extraPaid,refunded:refunded,fullyRefunded:fullyRefunded};
 }
 
 function stockGV(){return S.products.filter(function(p){return p.metal==='gold'&&p.status!=='sold';}).reduce(function(s,p){return s+mktVal(p);},0);}

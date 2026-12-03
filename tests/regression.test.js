@@ -9040,7 +9040,7 @@ test('Reports R-5: an archived (deleted) girvi loan is left out of interest inco
   var cf = a.calcCashFlow('2026-06-01','2026-06-30');
   assert(cf.girviOut === 0 && cf.girviIn === 0, 'archived loan counted in cash flow: ' + JSON.stringify(cf));
   a.repYear = 2026; a.repMonth = 10;
-  try { a.renderReports(); } catch(e) {}
+  a.renderReports();
   assert(!/G1/.test(a.document.getElementById('rep-girvi').innerHTML), 'archived loan listed on the Girvi Portfolio');
   a.showPdfReport();
   assert(!/1,0[0-9],[0-9]{3}/.test(a.document.getElementById('pdf-preview-body').innerHTML), 'archived loan counted in the PDF girvi exposure');
@@ -9051,7 +9051,7 @@ test('Reports R-5: a live girvi loan still counts (the filter only drops archive
   a.S.girvi = [{ id:'g2', grvNo:'G2', customer:'C', principal:100000, interestRate:2, rateType:'monthly', startDate:'2026-06-01', status:'active', payments:[{ type:'payment', amount:6000, date:'2026-11-10' }] }];
   assert(a.calcMonthProfit(2026,10).revenue > 0, 'live loan interest should be counted');
   a.repYear = 2026; a.repMonth = 10;
-  try { a.renderReports(); } catch(e) {}
+  a.renderReports();
   assert(/G2/.test(a.document.getElementById('rep-girvi').innerHTML), 'live loan should be listed on the Girvi Portfolio');
 });
 
@@ -9060,7 +9060,7 @@ test('Reports R-6: a read-only user sees no girvi, no pending aging, no Credit G
   a.S.girvi = [{ id:'g3', grvNo:'G3', customer:'Secret Borrower', principal:50000, interestRate:2, rateType:'monthly', startDate:'2026-10-01', status:'active', payments:[] }];
   a.S.sales = [{ id:'s2', invNo:'7', date:now.toISOString(), customer:'Due Customer', phone:'9000000000', gst:0, items:[_repItem()], lockedGrand:70000, advance:1000 }];
   a.repYear = now.getFullYear(); a.repMonth = now.getMonth();
-  try { a.renderReports(); } catch(e) {}
+  a.renderReports();
   assert(!/Secret Borrower/.test(a.document.getElementById('rep-girvi').innerHTML), 'girvi borrower shown to read-only');
   assert(!/Due Customer/.test(a.document.getElementById('rep-aging').innerHTML), 'pending aging shown to read-only');
   assert(!/Credit Given/.test(a.document.getElementById('rep-metrics').innerHTML), 'Credit Given shown to read-only');
@@ -9074,7 +9074,7 @@ test('Reports R-6: owner and manager still see girvi, aging and Credit Given', f
     a.S.girvi = [{ id:'g4', grvNo:'G4', customer:'Borrower', principal:50000, interestRate:2, rateType:'monthly', startDate:'2026-10-01', status:'active', payments:[] }];
     a.S.sales = [{ id:'s3', invNo:'8', date:now.toISOString(), customer:'Due Customer', gst:0, items:[_repItem()], lockedGrand:70000, advance:1000 }];
     a.repYear = now.getFullYear(); a.repMonth = now.getMonth();
-    try { a.renderReports(); } catch(e) {}
+    a.renderReports();
     assert(/Borrower/.test(a.document.getElementById('rep-girvi').innerHTML), role + ': girvi missing');
     assert(/Due Customer/.test(a.document.getElementById('rep-aging').innerHTML), role + ': aging missing');
     assert(/Credit Given/.test(a.document.getElementById('rep-metrics').innerHTML), role + ': Credit Given missing');
@@ -9093,6 +9093,327 @@ test('Reports R-6: read-only and staff cannot run the month CSV or GSTR-1 export
     a.exportMonthCSV(); a.exportGSTR1(); a.exportGSTR1Month(a.dbDayKey(new Date()).slice(0,7));
     assert(made === 0, role + ' produced ' + made + ' export file(s)');
   });
+});
+
+// ── Order advance double reversal (Orders audit P1-1, P1-3) ──────────────
+function _ordRevApp(order){
+  var a = loadApp(); a.SAAS.user = { id:'u1', name:'o', role:'owner' }; a.SAAS.shop = { id:'s1', name:'T' };
+  var saves = 0, said = [];
+  a.saveToCloud = function(cb){ saves++; cb && cb(null); };
+  a.toast = function(m){ said.push(String(m)); };
+  a.safeConfirm = function(t, m, ok){ ok(); };
+  a.renderOrders = function(){}; a.showOrderDetail = function(){}; a.saveCache = function(){};
+  a.S.orders = [order];
+  return { a:a, saves:function(){ return saves; }, said:said, o:order };
+}
+function _ordWithAdvance(extra){
+  var o = { id:'o1', ordNo:'ORD-1', customer:'Asha', quote:100000, status:'new', advance:30000,
+    ledger:[{ txnId:'t1', type:'advance', amount:30000, mode:'Cash', date:new Date().toISOString() }], statusHistory:[] };
+  for(var k in (extra||{})) o[k] = extra[k];
+  return o;
+}
+
+test('Orders P1-1: reversing the same advance twice is refused, balance stays 0, one reversal row', function(){
+  var t = _ordRevApp(_ordWithAdvance());
+  t.a.reversePayment('o1', 't1');
+  assert(t.a.ordAdvance(t.o) === 0 && t.o.ledger.length === 2, 'first reversal works: ' + JSON.stringify(t.o.ledger));
+  var savesAfterFirst = t.saves();
+  t.a.reversePayment('o1', 't1');
+  assert(t.o.ledger.length === 2, 'second reversal must add no row, ledger has ' + t.o.ledger.length);
+  assert(t.a.ordAdvance(t.o) === 0, 'advance must not go negative: ' + t.a.ordAdvance(t.o));
+  assert(t.saves() === savesAfterFirst, 'refused reversal must not save');
+  assert(t.said.some(function(m){ return /already reversed/i.test(m); }), 'owner told why: ' + t.said.join('|'));
+});
+
+test('Orders P1-1: a reversal row itself cannot be reversed', function(){
+  var t = _ordRevApp(_ordWithAdvance());
+  t.a.reversePayment('o1', 't1');
+  var rev = t.o.ledger[1];
+  t.a.reversePayment('o1', rev.txnId);
+  assert(t.o.ledger.length === 2 && t.a.ordAdvance(t.o) === 0, 'reversal-of-reversal refused: ' + JSON.stringify(t.o.ledger));
+});
+
+test('Orders P1-1: Day Book posts the cash-out only once for one reversal', function(){
+  var t = _ordRevApp(_ordWithAdvance());
+  t.a.reversePayment('o1', 't1'); t.a.reversePayment('o1', 't1');
+  var outs = t.o.ledger.filter(function(x){ return x.type === 'reversal'; });
+  assert(outs.length === 1 && outs[0].reversedTxn === 't1', 'exactly one reversal row: ' + JSON.stringify(outs));
+});
+
+test('Orders P1-3: a billed order cannot be reversed or moved back to Ready', function(){
+  var t = _ordRevApp(_ordWithAdvance({ status:'delivered', billedSaleId:'sale1' }));
+  var n = t.o.ledger.length, h = t.o.statusHistory.length, sv = t.saves();
+  t.a.reversePayment('o1', 't1');
+  t.a.updateOrdStatus('o1', 'ready');
+  assert(t.o.status === 'delivered', 'status must stay delivered, got ' + t.o.status);
+  assert(t.o.ledger.length === n && t.o.statusHistory.length === h && t.saves() === sv, 'nothing written, nothing saved');
+});
+
+test('Orders P1-3: an unbilled open order can still change status normally', function(){
+  var t = _ordRevApp(_ordWithAdvance());
+  t.a.updateOrdStatus('o1', 'progress');
+  assert(t.o.status === 'progress' && t.saves() === 1, 'normal move works: ' + t.o.status);
+});
+
+// ── Girvi pilot fixes (audit G1, G2, G3) ─────────────────────────────────
+console.log('\nGirvi pilot fixes:');
+function girviPilotApp(role){
+  var a = loadApp(); a.SAAS.user = { id:'u1', name:'t', role:role || 'owner' }; a.SAAS.shop = { id:'s1', name:'T' };
+  a.dbInit(); a.S.sales = []; a.S.orders = []; a.S.products = [];
+  a.saveToCloud = function(cb){ if(typeof cb === 'function') cb(null); };
+  a.renderGirvi = function(){}; a.renderDash = function(){}; a.closeGirviDetail = function(){};
+  a.safeConfirm = function(t, m, ok){ a._lastConfirm = m; ok(); };   // owner taps "yes"
+  return a;
+}
+function girviPilotPay(a, gid, amount, type){
+  var vals = { 'pay-amount':String(amount), 'pay-mode':'Cash', 'pay-date':new Date().toISOString().slice(0,10), 'pay-ref':'', 'pay-type':type };
+  var _get = a.document.getElementById;
+  a.document.getElementById = function(id){ return vals.hasOwnProperty(id) ? { value:vals[id] } : _get(id); };
+  a.submitGirviPayment(gid);
+  a.document.getElementById = _get;
+}
+test('G2: a renewal moves no cash. Only extra money handed over at renewal reaches the Day Book as cash out', function(){
+  [0, 5000].forEach(function(extra){
+    var a = girviPilotApp('owner');
+    var day = function(n){ return new Date(Date.now() - n*86400000).toISOString().slice(0,10); };
+    a.S.girvi = [{ id:'g1', grvNo:'GRV-0001', status:'active', principal:50000, interestRate:2, rateType:'monthly', compound:false, duration:3,
+      disburseMode:'Cash', startDate:day(90), ledger:[], payments:[] }];
+    var owed = Math.round(a.girviOutstanding(a.S.girvi[0]));
+    a.getNextCounter = function(n, cb){ cb(null, 900); };
+    a.openGirviRenewalModal('g1');
+    var _get = a.document.getElementById;
+    a.document.getElementById = function(id){
+      if(id === 'grn-principal') return { value:String(owed + extra) };
+      if(id === 'grn-rate') return { value:'2' }; if(id === 'grn-duration') return { value:'3' }; if(id === 'grn-ratetype') return { value:'monthly' };
+      return _get(id);
+    };
+    a.confirmGirviRenewal();
+    var today = a.dbDayKey(new Date());
+    var outs = a.dbAutoLines(today).filter(function(l){ return l.src === 'girvi' && l.cat === 'girvi-disbursement' && l.srcId === a.S.girvi[1].id; });
+    if(extra === 0) assert(outs.length === 0, 'renewal with no extra cash must post no disbursement line, got ' + JSON.stringify(outs));
+    else assert(outs.length === 1 && outs[0].dir === 'out' && !outs[0].nonCash && outs[0].amount === extra, 'only the extra ' + extra + ' is cash out, got ' + JSON.stringify(outs));
+  });
+});
+test('G3: financier interest stops on the day the loan closed', function(){
+  var day = function(n){ return new Date(Date.now() - n*86400000).toISOString().slice(0,10); };
+  var g = { id:'g1', principal:100000, interestRate:2, rateType:'monthly', startDate:day(400), status:'closed',
+    closedAt:new Date(Date.now() - 300*86400000).toISOString(), payments:[], financerName:'F', financerRate:1, financerRateType:'monthly' };
+  var owed = app.girviFinancerInterestAccrued(g);
+  assert(Math.abs(owed - 3333) <= 2, 'closed after 100 days at 1% a month must owe about 3333, got ' + owed);
+  var open = app.girviFinancerInterestAccrued(Object.assign({}, g, { status:'active', closedAt:null }));
+  assert(open > 13000, 'an open loan keeps accruing, got ' + open);
+});
+test('G1: Full Redemption for less than is owed is refused for a manager and needs a recorded write-off from the owner', function(){
+  var day = function(n){ return new Date(Date.now() - n*86400000).toISOString().slice(0,10); };
+  function loan(){ return [{ id:'g1', grvNo:'GRV-0001', status:'active', principal:100000, interestRate:2, rateType:'monthly', compound:false, duration:6,
+    startDate:day(60), ledger:[], payments:[] }]; }
+  var m = girviPilotApp('manager'); m.S.girvi = loan();
+  girviPilotPay(m, 'g1', 1000, 'full');
+  assert(m.S.girvi[0].status === 'active' && m.S.girvi[0].payments.length === 0, 'manager short Full must change nothing, status ' + m.S.girvi[0].status + ', payments ' + m.S.girvi[0].payments.length);
+  var o = girviPilotApp('owner'); o.S.girvi = loan();
+  girviPilotPay(o, 'g1', 1000, 'full');
+  var g = o.S.girvi[0], w = g.payments.filter(function(p){ return p.type === 'waiver'; });
+  assert(g.status === 'closed' && w.length === 1, 'owner write-off closes the loan with one waiver record, status ' + g.status + ', waivers ' + w.length);
+  assert(Math.abs(w[0].amount - 103000) < 5, 'the waiver is the exact shortfall (about 103000), got ' + w[0].amount);
+  assert(o.girviOutstanding(g) <= 0.5, 'after the write-off nothing is owed, got ' + o.girviOutstanding(g));
+  assert(/written off/i.test(g.ledger.map(function(l){ return l.note; }).join(' ')), 'the ledger must say it was a write-off');
+  var full = girviPilotApp('owner'); full.S.girvi = loan();
+  var owedNow = Math.ceil(full.girviOutstanding(full.S.girvi[0]));
+  girviPilotPay(full, 'g1', owedNow, 'full');
+  assert(full.S.girvi[0].status === 'closed' && full.S.girvi[0].payments.filter(function(p){ return p.type === 'waiver'; }).length === 0, 'paying in full closes with no waiver');
+});
+test('G1: a write-off is forgiven money, never booked as interest income', function(){
+  var day = function(n){ return new Date(Date.now() - n*86400000).toISOString().slice(0,10); };
+  var o = girviPilotApp('owner');
+  o.S.girvi = [{ id:'g1', grvNo:'GRV-0001', status:'active', principal:100000, interestRate:2, rateType:'monthly', compound:false, duration:6, startDate:day(60), ledger:[], payments:[] }];
+  girviPilotPay(o, 'g1', 1000, 'full');
+  var cash = o.S.girvi[0].payments.filter(function(p){ return p.type === 'full'; })[0].amount;
+  var t = o.calcAllTimeProfit();
+  assert(Math.abs(t.profit - cash) < 1, 'profit must be only the 1000 actually received, not the waived interest, got ' + t.profit);
+});
+
+// ── Pilot fixes SB-01 / SB-03 (3 Dec 2026): refund cap and delete after return ──
+console.log('\nSB-01 / SB-03 — refund cap, balance after refund, delete after a return:');
+
+function sbApp(sale, products){
+  var a = loadApp();
+  a.SAAS.user = { id:'u1', name:'Owner', role:'owner' };
+  a.isOwner = function(){ return true; }; a.isManager = function(){ return true; }; a.canEditBills = function(){ return true; };
+  a.safeConfirm = function(t, m, ok){ ok(); };
+  a.said = [];
+  a.toast = function(m){ a.said.push(m); };
+  a.renderTab = function(){}; a.saveCache = function(){}; a.renderCustomers = function(){}; a.showCustHistory = function(){}; a.closeCustModal = function(){};
+  a.saveToCloud = function(cb){ if(cb) cb(null); };
+  a.S.products = products || [];
+  a.S.sales = [sale];
+  return a;
+}
+function sbSale(extra){
+  var s = { id:'s1', invNo:'INV-0001', customer:'Asha', date:'2026-09-05', gst:0, discount:0, making:0, diamond:0,
+    lockedGrand:79310, advance:0, payStatus:'unpaid',
+    items:[{ pid:'p1', name:'Chain', metal:'gold', purity:'22K', weight:7.931, qty:1, lockedRate:10000, making:0, diamond:0 }] };
+  Object.keys(extra||{}).forEach(function(k){ s[k] = extra[k]; });
+  return s;
+}
+function sbRefund(a, amount, items){
+  var vals = { 'rfnd-amount':String(amount), 'rfnd-mode':'Cash', 'rfnd-reason':'Customer Return', 'rfnd-note':'' };
+  var _o = a.document.getElementById; a.document.getElementById = function(id){ if(id in vals) return { value: vals[id] }; return _o(id); };
+  a.document.querySelectorAll = function(){ return (items||[]).map(function(i){ return { value:String(i) }; }); };
+  a._submitRefund('s1');
+}
+
+test('SB-01: a refund on a bill with NO money received is refused, no cash-out is created', function(){
+  var a = sbApp(sbSale());
+  sbRefund(a, 79310);
+  assert(!(a.S.sales[0].refunds||[]).length, 'no refund may be saved on an unpaid bill, got ' + JSON.stringify(a.S.sales[0].refunds));
+  a.openRefundModal('s1');
+  assert(a.said.some(function(m){ return /nothing|no money|not received|paid/i.test(m); }), 'owner should be told why, got ' + JSON.stringify(a.said));
+});
+
+test('SB-01: a refund cannot be more than the money received (paid 60,000 of 79,310)', function(){
+  var a = sbApp(sbSale({ advance:60000, payStatus:'partial' }));
+  sbRefund(a, 79310);
+  assert(!(a.S.sales[0].refunds||[]).length, 'refund above the 60,000 received must be refused, got ' + JSON.stringify(a.S.sales[0].refunds));
+  sbRefund(a, 60000);
+  assert((a.S.sales[0].refunds||[]).length === 1 && a.S.sales[0].refunds[0].amount === 60000, '60,000 (what was received) is allowed');
+});
+
+test('SB-01: money paid LATER (Record Payment) counts as received, and earlier refunds are deducted from the cap', function(){
+  var a = sbApp(sbSale({ advance:20000, payStatus:'partial', extraPayments:[{ id:'e1', amount:10000, mode:'Cash', date:'2026-09-06T00:00:00.000Z' }] }));
+  sbRefund(a, 25000);
+  assert((a.S.sales[0].refunds||[]).length === 1, 'refund within the 30,000 received is allowed');
+  sbRefund(a, 6000);
+  assert(a.S.sales[0].refunds.length === 1, 'a second refund that takes the total above 30,000 is refused');
+  sbRefund(a, 5000);
+  assert(a.S.sales[0].refunds.length === 2, 'the last 5,000 is allowed');
+});
+
+test('SB-01: after the full money is refunded the bill owes nothing (balance 0, not "still owes 19,310")', function(){
+  var a = sbApp(sbSale({ advance:60000, payStatus:'partial' }));
+  var before = a.calcSaleTotals(a.S.sales[0]);
+  assert(before.bal === 19310, 'control: 19,310 due before the refund, got ' + before.bal);
+  sbRefund(a, 60000, [0]);
+  var after = a.calcSaleTotals(a.S.sales[0]);
+  assert(after.bal === 0, 'after a full refund the customer owes 0, got ' + after.bal);
+  assert(a.S.sales[0].refundStatus === 'full', 'status must be full, got ' + a.S.sales[0].refundStatus);
+});
+
+test('SB-01: a small price-correction refund on a paid bill leaves balance 0 and refundStatus partial', function(){
+  var a = sbApp(sbSale({ advance:79310, payStatus:'full' }));
+  sbRefund(a, 1000);
+  var t = a.calcSaleTotals(a.S.sales[0]);
+  assert(a.S.sales[0].refundStatus === 'partial' && t.bal === 0, 'status ' + a.S.sales[0].refundStatus + ', bal ' + t.bal);
+});
+
+test('SB-01: an old bill whose refund was already larger than the money received shows balance 0, not a phantom debt', function(){
+  var a = sbApp(sbSale({ advance:0, refundStatus:'full', refunds:[{ id:'r1', amount:79310, mode:'Cash', date:'2026-09-06T00:00:00.000Z', items:[] }] }));
+  assert(a.calcSaleTotals(a.S.sales[0]).bal === 0, 'a fully refunded old bill must not still owe 79,310');
+});
+
+test('SB-03: deleting a bill that has a refund is refused: stock, bill and refund all stay as they were', function(){
+  var a = sbApp(sbSale({ advance:79310, payStatus:'full' }), [{ id:'p1', name:'Chain', metal:'gold', purity:'22K', weight:0, unitWeight:7.931, qty:0, status:'sold', sku:'CH1' }]);
+  sbRefund(a, 79310, [0]);
+  var prods = a.S.products.length, retQty = a.S.products.filter(function(p){ return /^RET-/.test(p.sku); })[0].qty;
+  assert(prods === 2 && retQty === 1, 'control: the return created one RET- row, products=' + prods);
+  a.said.length = 0;
+  a.deleteSale('s1');
+  assert(a.S.sales.length === 1, 'the bill must still be there');
+  assert(a.S.products.length === 2 && a.S.products.filter(function(p){ return p.id==='p1'; })[0].qty === 0, 'original chain must NOT go back to stock; one physical chain = one stock row');
+  assert(a.S.sales[0].refunds.length === 1, 'the refund record (and its Day Book cash-out) must survive');
+  assert(a.said.some(function(m){ return /refund|return/i.test(m); }), 'owner must be told why, got ' + JSON.stringify(a.said));
+});
+
+test('SB-03: a manager VOID of a bill with a refund is refused the same way', function(){
+  var a = sbApp(sbSale({ advance:5000, payStatus:'partial', refunds:[{ id:'r1', amount:1000, mode:'Cash', date:'2026-09-06T00:00:00.000Z', items:[] }], refundStatus:'partial' }), [{ id:'p1', name:'Chain', qty:0, status:'sold' }]);
+  a.isOwner = function(){ return false; }; a.dbSaleDayClosed = function(){ return false; }; a.askReason = function(t, m, b, cb){ cb('mistake'); };
+  a.deleteSale('s1');
+  assert(a.S.sales.length === 1 && a.S.products[0].qty === 0, 'void must be refused and stock untouched');
+});
+
+test('SB-03: control: a bill with NO refund still deletes and restores its stock once', function(){
+  var a = sbApp(sbSale({ advance:79310, payStatus:'full' }), [{ id:'p1', name:'Chain', metal:'gold', purity:'22K', weight:0, unitWeight:7.931, qty:0, status:'sold', sku:'CH1' }]);
+  a.deleteSale('s1');
+  assert(a.S.sales.length === 0, 'bill deleted');
+  assert(a.S.products[0].qty === 1 && a.S.products[0].status === 'available', 'stock back exactly once, got qty ' + a.S.products[0].qty);
+});
+
+test('SB-01: money paid after a full refund can be refunded again, and the stored "full" flag does not block it', function(){
+  var a = sbApp(sbSale({ advance:10000, payStatus:'partial' }));
+  sbRefund(a, 10000);
+  assert(a.S.sales[0].refundStatus === 'full', 'control: full');
+  a.S.sales[0].extraPayments = [{ id:'e1', amount:5000, mode:'Cash', date:'2026-09-07T00:00:00.000Z' }];
+  assert(a.calcSaleTotals(a.S.sales[0]).fullyRefunded === false, 'new money means not fully refunded any more');
+  a.said.length = 0; a.openRefundModal('s1');
+  assert(!a.said.some(function(m){ return /Already fully refunded/.test(m); }), 'must not say already fully refunded, got ' + JSON.stringify(a.said));
+});
+
+// ── Pilot fix 1 (audit DB-1): karigar cash on a day with no other movement ──
+// The next day's opening must include it, or the next close shows a false shortage.
+test('DB-1: karigar salary cash on a quiet day is inside the next day\'s opening', function(){
+  var a = _dbHarness();
+  a.S.dayBook.opening = { date:'2026-09-01', amount:10000, ts:'2026-09-01T00:00:00.000Z' };
+  a.S.karigars = [{ id:'kA', name:'Ramu', kind:'salary' }];
+  a.S.kgSalary = [{ id:'ks1', karigarId:'kA', type:'PAYMENT', mode:'cash', amountPaise:300000, date:'2026-09-02', ts:'2026-09-02T05:00:00.000Z' }];
+  var d2 = a.dbDayView('2026-09-02');
+  assert(d2.closing === 7000, 'day 2 closing should be 7000, got ' + d2.closing);
+  assert(a.dbOpening('2026-09-03') === 7000, 'day 3 must open at 7000, got ' + a.dbOpening('2026-09-03'));
+});
+
+test('DB-1: karigar order payment after a close, on a quiet day, is inside the next opening', function(){
+  var a = _dbHarness();
+  a.S.dayBook.closes = [{ date:'2026-09-01', opening:10000, autoIn:0, autoOut:0, manualIn:0, manualOut:0, closing:10000, counted:10000, diff:0, restatements:[], countCorrections:[] }];
+  a.S.karigars = [{ id:'kA', name:'Ramu' }];
+  a.S.karigarPayments = [{ id:'kp1', karigarId:'kA', type:'cash', mode:'cash', amount:2500, dbPost:true, date:'2026-09-02', ts:'2026-09-02T05:00:00.000Z' }];
+  assert(a.dbDayView('2026-09-02').closing === 7500, 'day 2 closing should be 7500');
+  assert(a.dbOpening('2026-09-03') === 7500, 'day 3 must open at 7500, got ' + a.dbOpening('2026-09-03'));
+});
+
+// ── Pilot fix 2 (audit DB-3): a typed Day Book Debit is an expense in P&L ──
+test('DB-3: a typed Debit (otherOut) counts in calcDayBookExpenses and Cash Flow expenses', function(){
+  var a = _dbHarness();
+  a.dbAddEntry('2026-09-05', 'out', 25000, 'otherOut', 'Shop rent September', function(){});
+  var exp = a.calcDayBookExpenses(2026, 8);
+  assert(exp.total === 25000, 'P&L expenses should be 25000, got ' + exp.total);
+  var all = a.calcDayBookExpenses();
+  assert(all.total === 25000, 'all-time expenses should be 25000, got ' + all.total);
+});
+
+test('DB-3: a voided Debit, a Credit and an entry flagged notExpense are NOT expenses', function(){
+  var a = _dbHarness();
+  a.dbAddEntry('2026-09-05', 'out', 100, 'otherOut', 'Tea', function(){});
+  a.dbAddEntry('2026-09-05', 'in', 900, 'otherIn', 'Nose pin sold', function(){});
+  a.dbAddEntry('2026-09-05', 'out', 4000, 'otherOut', 'Personal withdrawal', function(){}, null, null, null, true);
+  a.dbAddEntry('2026-09-05', 'out', 700, 'otherOut', 'Typed by mistake', function(){});
+  var mistake = a.S.dayBook.entries.filter(function(e){ return e.note === 'Typed by mistake'; })[0];
+  mistake.voided = true;
+  assert(a.calcDayBookExpenses(2026, 8).total === 100, 'only the 100 Tea counts, got ' + a.calcDayBookExpenses(2026, 8).total);
+});
+
+test('DB-3: a financier payment typed through finAddPayment-style entry is not an expense', function(){
+  var a = _dbHarness();
+  a.S.dayBook.entries.push({ id:'old1', date:'2026-09-05', dir:'out', amount:40000, cat:'otherOut', note:'Paid to financier Mehta: Oct interest', kind:'manual', voided:false });
+  assert(a.calcDayBookExpenses(2026, 8).total === 0, 'an older financier payment (no flag) must not count as expense');
+});
+
+test('DB-3: net profit drops by the typed Debit', function(){
+  var a = _dbHarness();
+  var before = a.calcMonthProfit(2026, 8).netProfit;
+  a.dbAddEntry('2026-09-05', 'out', 25000, 'otherOut', 'Shop rent September', function(){});
+  var after = a.calcMonthProfit(2026, 8).netProfit;
+  assert(approxEqual(before - after, 25000, 0.5), 'profit should fall by 25000: before ' + before + ' after ' + after);
+});
+
+
+test('DB-3 tick: Add Entry passes the "Not a shop expense" tick through, only for a Debit', function(){
+  var a = _dbHarness();
+  var vals = { 'db-entry-amt':{value:'4000'}, 'db-entry-note':{value:'Took cash for home'}, 'db-entry-acct':{value:''}, 'db-entry-party':{value:''}, 'db-entry-notexp':{checked:true}, 'db-entry-modal':{classList:{remove:function(){}, add:function(){}}} };
+  var _o = a.document.getElementById; a.document.getElementById = function(id){ return vals[id] || _o.call(a.document, id); };
+  a.dbUiDate = function(){ return '2026-09-05'; };
+  a._dbEntryCat = 'otherOut';
+  a.dbSubmitEntry();
+  var e = a.S.dayBook.entries.filter(function(x){ return x.note === 'Took cash for home'; })[0];
+  assert(e && e.notExpense === true, 'the ticked Debit should be saved with notExpense: ' + JSON.stringify(e));
+  assert(a.calcDayBookExpenses(2026, 8).total === 0, 'a ticked Debit must not count as an expense');
 });
 
 

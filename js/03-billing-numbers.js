@@ -696,8 +696,8 @@ function showCustHistory(encKey){
         '<div style="font-size:12px;color:var(--text3);">'+fmtDate(s.date)+' at '+fmtTime(s.createdAt||s.date)+'</div>'+
         '<div style="font-size:12px;color:var(--text3);">'+escHtml(salePayModes(s))+'</div>'+
         (s.paidAt?'<div style="font-size:11px;color:var(--success);margin-top:2px;">&#10003; Paid on '+fmtDate(s.paidAt)+'</div>':'')+
-        (s.refundStatus==='full'?'<div style="font-size:var(--text-xs);font-weight:700;color:#fff;background:var(--danger);border-radius:4px;padding:1px 7px;margin-top:3px;display:inline-block;">&#128260; REFUNDED</div>':'')+
-        (s.refundStatus==='partial'?'<div style="font-size:var(--text-xs);font-weight:700;color:#fff;background:var(--warning);border-radius:4px;padding:1px 7px;margin-top:3px;display:inline-block;">&#128260; PART REFUND</div>':'')+
+        (s.refundStatus==='full'&&calcSaleTotals(s).fullyRefunded?'<div style="font-size:var(--text-xs);font-weight:700;color:#fff;background:var(--danger);border-radius:4px;padding:1px 7px;margin-top:3px;display:inline-block;">&#128260; REFUNDED</div>':'')+
+        (s.refundStatus==='partial'||(s.refundStatus==='full'&&!calcSaleTotals(s).fullyRefunded)?'<div style="font-size:var(--text-xs);font-weight:700;color:#fff;background:var(--warning);border-radius:4px;padding:1px 7px;margin-top:3px;display:inline-block;">&#128260; PART REFUND</div>':'')+
       '</div>'+
       '<div style="text-align:right;">'+
         '<div style="font-weight:700;font-size:15px;color:var(--gold-dark);">'+fmt(t.grand)+'</div>'+
@@ -862,6 +862,13 @@ function deleteSale(saleId){
   if(!isManager()){ toast('\u26a0 Only owners and managers can delete bills'); return; }
   var sale=S.sales.find(function(x){return x.id===saleId;});
   if(!sale) return;
+  // SB-03: a bill with a refund or a returned item cannot be deleted or voided yet. Deleting it would put the
+  // returned piece back in stock a second time (the return already made its own stock row) and wipe the refund's
+  // cash-out from the Day Book. Cancel-with-reversal is a later job; until then the bill and its refund stay.
+  if((sale.refunds||[]).length || (sale.returnedItemIdx||[]).length || sale.refundStatus){
+    toast('\u26a0 This bill has a refund or a returned item, so it cannot be deleted or voided. Its refund is part of the cash book.');
+    return;
+  }
   // R26: a manager VOIDS (reason required, not on a closed day). Only the owner deletes outright.
   var isVoid = !isOwner();
   var voidReason = '';

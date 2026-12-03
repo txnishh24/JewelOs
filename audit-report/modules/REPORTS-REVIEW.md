@@ -257,7 +257,7 @@ Run on Linux in the cloud container, `main` at `cb80675`, check.bat steps run by
 
 | Command | Result |
 |---|---|
-| `node --check js/*.js` (13 files) | all ok |
+| `for f in js/*.js; do node --check "$f"; done` (13 files, one at a time) | all ok |
 | `node tests/regression.test.js` (container time zone UTC) | 584 passed, 2 failed. Both failures are the IST-day tests; they assume an IST clock |
 | `TZ=Asia/Kolkata node tests/regression.test.js` | **586 passed, 0 failed** |
 | `node tests/karigar-v2.test.js` | 344 passed, 0 failed |
