@@ -81,6 +81,20 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-03 (pilot fix 1 entry; number may clash after merges) - Claude Code (cloud session) - Pilot fix 1: order advance can no longer be reversed twice; billed orders can no longer go back to Ready. Branch `claude/project-thread-p5gure`, draft PR, NOT merged, NOT deployed
+
+E2E on the PC (commit before the latest main merges): 40 passed, 3 failed. Two passed on re-run; `edit-bill :50` (live total preview) failed twice on the PR and passed on newer main, and had also failed on the older main, so a run on the merged head was still pending. Then e2e on commit 0969376 (this PR plus main of that moment): 43 passed, 0 failed, one run. Main has moved since (Girvi PR 28 merged), so that run does not include the Girvi changes.
+
+- **What was wrong (Orders audit P1-1, P1-3):** Reverse stayed on a payment after it was reversed, so a second tap added a second reversal. Advance went to minus 30,000 and the Day Book showed two cash-outs. A billed order could also be set back to "Ready", which brought the Reverse and Add Payment buttons back while the bill still deducted the advance.
+- **Fix (`js/04-orders-detail.js` only):** new helper `ordPaymentReversed`. `reversePayment` now refuses a payment that already has a reversal, refuses reversing a reversal row, and refuses any order that is billed, delivered or cancelled. It re-checks inside the confirm step. The Reverse button is hidden once a payment is reversed. `updateOrdStatus` refuses any status change on a billed order, and the status buttons are hidden for billed orders.
+- **Tests (`tests/regression.test.js`):** 5 new tests, written first; 4 failed on the old code, then all passed. Regression suite 591 passed, 0 failed (with `TZ=Asia/Kolkata`).
+- **Also run:** karigar-v2 344, karigar-ledger-client 91, edge-functions 94 (all pass, needs sucrase). `node --check` on every js file ok. backup-check, roundtrip, making-basis pass. scope/handlers/ids/css/loadorder output same as `main` except line numbers and one new global (`ordPaymentReversed`).
+- **Not verified:** `npm run test:e2e` (cloud cannot reach the live backend; this change touches order payments only, not login/sale/Girvi). Not clicked through in a browser at 360px and 390px; the only screen change is a button and a status row being hidden, no layout change. Old orders that already have a double reversal are not repaired (no data touched). Staff can still reverse order payments and cancel orders (audit P1-2, P1-3 remaining parts) and status buttons still allow Delivered-without-bill on unbilled orders; left for the Day Book/role-check threads.
+- **Not done on purpose:** no deploy, no migration, no live data.
+
+→ FOR COWORK: nothing to do beyond noting pilot fix 1 is in a PR; reversal of an already double-reversed live order, if any exists, needs a manual look.
+→ FOR TANISH: review and merge the PR when ready. Do a quick click test on the phone after merge: reverse a payment, confirm the Reverse button disappears from it.
+
 ### 2026-12-03 (two-hundred-and-fifty-seventh entry, number may clash) - Claude Code (cloud session) - Girvi pilot fixes G1, G2, G3. Branch `claude/project-thread-w9cgzk`, draft PR, NOT merged, NOT deployed
 
 Source: `audit-report/modules/GIRVI-REVIEW.md` (PR #19) and `audit-report/FINAL-INTEGRATION-AUDIT.md` (PR #25), pilot fixes 1, 4, 5. A failing test was written for each bug first, then the fix.
