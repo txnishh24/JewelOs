@@ -686,7 +686,7 @@ function finAddPayment(id){
       toast('Payment recorded');
       openFinancierProfile(id);
     });
-  });
+  }, null, null, null, true);   // notExpense: a loan repayment is not a shop cost in P&L (audit DB-3)
 }
 
 // Form on "create loan": pick an existing financier (rate filled in) or type a new name.

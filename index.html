@@ -3304,6 +3304,7 @@ body:has(#panel-karigars.active){background:#F5F5F7;}
     <div class="gl-body">
       <div id="db-entry-cat-row" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;"></div>
       <div class="ge-fg" style="margin-bottom:10px;"><label>Amount (₹)</label><input id="db-entry-amt" type="number" placeholder="0" inputmode="numeric"/></div>
+      <label id="db-entry-notexp-row" style="display:none;align-items:center;gap:10px;min-height:44px;font-size:13px;color:var(--text2);cursor:pointer;margin-bottom:10px;"><input type="checkbox" id="db-entry-notexp" style="width:20px;height:20px;flex:none;accent-color:var(--gold);"> <span>Not a shop expense (for example, money you took for yourself). It will not reduce profit.</span></label>
       <div class="ge-fg" style="margin-bottom:10px;"><label>What is this for?</label><input id="db-entry-note" placeholder="e.g. Nose pin sold, Electricity bill, Scheme instalment"/></div>
       <div class="ge-fg" style="margin-bottom:10px;"><label>Received / paid through</label><select id="db-entry-acct"></select></div>
       <div class="ge-fg" style="margin-bottom:10px;"><label>Link to a person (optional)</label><input id="db-entry-party" placeholder="Name or phone" autocomplete="off" oninput="dbPartyAutocomplete()"/></div>
