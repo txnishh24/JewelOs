@@ -9010,6 +9010,111 @@ test('R34 D: Category table: a category whose sales are all cost-missing has pro
 });
 
 
+// ── Pilot fixes SB-01 / SB-03 (3 Dec 2026): refund cap and delete after return ──
+console.log('\nSB-01 / SB-03 — refund cap, balance after refund, delete after a return:');
+
+function sbApp(sale, products){
+  var a = loadApp();
+  a.SAAS.user = { id:'u1', name:'Owner', role:'owner' };
+  a.isOwner = function(){ return true; }; a.isManager = function(){ return true; }; a.canEditBills = function(){ return true; };
+  a.safeConfirm = function(t, m, ok){ ok(); };
+  a.said = [];
+  a.toast = function(m){ a.said.push(m); };
+  a.renderTab = function(){}; a.saveCache = function(){}; a.renderCustomers = function(){}; a.showCustHistory = function(){}; a.closeCustModal = function(){};
+  a.saveToCloud = function(cb){ if(cb) cb(null); };
+  a.S.products = products || [];
+  a.S.sales = [sale];
+  return a;
+}
+function sbSale(extra){
+  var s = { id:'s1', invNo:'INV-0001', customer:'Asha', date:'2026-09-05', gst:0, discount:0, making:0, diamond:0,
+    lockedGrand:79310, advance:0, payStatus:'unpaid',
+    items:[{ pid:'p1', name:'Chain', metal:'gold', purity:'22K', weight:7.931, qty:1, lockedRate:10000, making:0, diamond:0 }] };
+  Object.keys(extra||{}).forEach(function(k){ s[k] = extra[k]; });
+  return s;
+}
+function sbRefund(a, amount, items){
+  var vals = { 'rfnd-amount':String(amount), 'rfnd-mode':'Cash', 'rfnd-reason':'Customer Return', 'rfnd-note':'' };
+  var _o = a.document.getElementById; a.document.getElementById = function(id){ if(id in vals) return { value: vals[id] }; return _o(id); };
+  a.document.querySelectorAll = function(){ return (items||[]).map(function(i){ return { value:String(i) }; }); };
+  a._submitRefund('s1');
+}
+
+test('SB-01: a refund on a bill with NO money received is refused, no cash-out is created', function(){
+  var a = sbApp(sbSale());
+  sbRefund(a, 79310);
+  assert(!(a.S.sales[0].refunds||[]).length, 'no refund may be saved on an unpaid bill, got ' + JSON.stringify(a.S.sales[0].refunds));
+  a.openRefundModal('s1');
+  assert(a.said.some(function(m){ return /nothing|no money|not received|paid/i.test(m); }), 'owner should be told why, got ' + JSON.stringify(a.said));
+});
+
+test('SB-01: a refund cannot be more than the money received (paid 60,000 of 79,310)', function(){
+  var a = sbApp(sbSale({ advance:60000, payStatus:'partial' }));
+  sbRefund(a, 79310);
+  assert(!(a.S.sales[0].refunds||[]).length, 'refund above the 60,000 received must be refused, got ' + JSON.stringify(a.S.sales[0].refunds));
+  sbRefund(a, 60000);
+  assert((a.S.sales[0].refunds||[]).length === 1 && a.S.sales[0].refunds[0].amount === 60000, '60,000 (what was received) is allowed');
+});
+
+test('SB-01: money paid LATER (Record Payment) counts as received, and earlier refunds are deducted from the cap', function(){
+  var a = sbApp(sbSale({ advance:20000, payStatus:'partial', extraPayments:[{ id:'e1', amount:10000, mode:'Cash', date:'2026-09-06T00:00:00.000Z' }] }));
+  sbRefund(a, 25000);
+  assert((a.S.sales[0].refunds||[]).length === 1, 'refund within the 30,000 received is allowed');
+  sbRefund(a, 6000);
+  assert(a.S.sales[0].refunds.length === 1, 'a second refund that takes the total above 30,000 is refused');
+  sbRefund(a, 5000);
+  assert(a.S.sales[0].refunds.length === 2, 'the last 5,000 is allowed');
+});
+
+test('SB-01: after the full money is refunded the bill owes nothing (balance 0, not "still owes 19,310")', function(){
+  var a = sbApp(sbSale({ advance:60000, payStatus:'partial' }));
+  var before = a.calcSaleTotals(a.S.sales[0]);
+  assert(before.bal === 19310, 'control: 19,310 due before the refund, got ' + before.bal);
+  sbRefund(a, 60000, [0]);
+  var after = a.calcSaleTotals(a.S.sales[0]);
+  assert(after.bal === 0, 'after a full refund the customer owes 0, got ' + after.bal);
+  assert(a.S.sales[0].refundStatus === 'full', 'status must be full, got ' + a.S.sales[0].refundStatus);
+});
+
+test('SB-01: a small price-correction refund on a paid bill leaves balance 0 and refundStatus partial', function(){
+  var a = sbApp(sbSale({ advance:79310, payStatus:'full' }));
+  sbRefund(a, 1000);
+  var t = a.calcSaleTotals(a.S.sales[0]);
+  assert(a.S.sales[0].refundStatus === 'partial' && t.bal === 0, 'status ' + a.S.sales[0].refundStatus + ', bal ' + t.bal);
+});
+
+test('SB-01: an old bill whose refund was already larger than the money received shows balance 0, not a phantom debt', function(){
+  var a = sbApp(sbSale({ advance:0, refundStatus:'full', refunds:[{ id:'r1', amount:79310, mode:'Cash', date:'2026-09-06T00:00:00.000Z', items:[] }] }));
+  assert(a.calcSaleTotals(a.S.sales[0]).bal === 0, 'a fully refunded old bill must not still owe 79,310');
+});
+
+test('SB-03: deleting a bill that has a refund is refused: stock, bill and refund all stay as they were', function(){
+  var a = sbApp(sbSale({ advance:79310, payStatus:'full' }), [{ id:'p1', name:'Chain', metal:'gold', purity:'22K', weight:0, unitWeight:7.931, qty:0, status:'sold', sku:'CH1' }]);
+  sbRefund(a, 79310, [0]);
+  var prods = a.S.products.length, retQty = a.S.products.filter(function(p){ return /^RET-/.test(p.sku); })[0].qty;
+  assert(prods === 2 && retQty === 1, 'control: the return created one RET- row, products=' + prods);
+  a.said.length = 0;
+  a.deleteSale('s1');
+  assert(a.S.sales.length === 1, 'the bill must still be there');
+  assert(a.S.products.length === 2 && a.S.products.filter(function(p){ return p.id==='p1'; })[0].qty === 0, 'original chain must NOT go back to stock; one physical chain = one stock row');
+  assert(a.S.sales[0].refunds.length === 1, 'the refund record (and its Day Book cash-out) must survive');
+  assert(a.said.some(function(m){ return /refund|return/i.test(m); }), 'owner must be told why, got ' + JSON.stringify(a.said));
+});
+
+test('SB-03: a manager VOID of a bill with a refund is refused the same way', function(){
+  var a = sbApp(sbSale({ advance:5000, payStatus:'partial', refunds:[{ id:'r1', amount:1000, mode:'Cash', date:'2026-09-06T00:00:00.000Z', items:[] }], refundStatus:'partial' }), [{ id:'p1', name:'Chain', qty:0, status:'sold' }]);
+  a.isOwner = function(){ return false; }; a.dbSaleDayClosed = function(){ return false; }; a.askReason = function(t, m, b, cb){ cb('mistake'); };
+  a.deleteSale('s1');
+  assert(a.S.sales.length === 1 && a.S.products[0].qty === 0, 'void must be refused and stock untouched');
+});
+
+test('SB-03: control: a bill with NO refund still deletes and restores its stock once', function(){
+  var a = sbApp(sbSale({ advance:79310, payStatus:'full' }), [{ id:'p1', name:'Chain', metal:'gold', purity:'22K', weight:0, unitWeight:7.931, qty:0, status:'sold', sku:'CH1' }]);
+  a.deleteSale('s1');
+  assert(a.S.sales.length === 0, 'bill deleted');
+  assert(a.S.products[0].qty === 1 && a.S.products[0].status === 'available', 'stock back exactly once, got qty ' + a.S.products[0].qty);
+});
+
 Promise.all(asyncTests).then(function(){
   console.log('\n' + '='.repeat(50));
   console.log(passed + ' passed, ' + failed + ' failed');

@@ -862,6 +862,13 @@ function deleteSale(saleId){
   if(!isManager()){ toast('\u26a0 Only owners and managers can delete bills'); return; }
   var sale=S.sales.find(function(x){return x.id===saleId;});
   if(!sale) return;
+  // SB-03: a bill with a refund or a returned item cannot be deleted or voided yet. Deleting it would put the
+  // returned piece back in stock a second time (the return already made its own stock row) and wipe the refund's
+  // cash-out from the Day Book. Cancel-with-reversal is a later job; until then the bill and its refund stay.
+  if((sale.refunds||[]).length || (sale.returnedItemIdx||[]).length || sale.refundStatus){
+    toast('\u26a0 This bill has a refund or a returned item, so it cannot be deleted or voided. Its refund is part of the cash book.');
+    return;
+  }
   // R26: a manager VOIDS (reason required, not on a closed day). Only the owner deletes outright.
   var isVoid = !isOwner();
   var voidReason = '';
