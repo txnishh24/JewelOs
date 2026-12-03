@@ -2311,7 +2311,7 @@ function calcCashFlow(fromDate, toDate){
   // as calcDayBookExpenses; entries are dated by day key.
   var expenses = 0, fromKey = dbDayKey(from), toKey = dbDayKey(to);
   (S.dayBook && S.dayBook.entries || []).forEach(function(e){
-    if(e.voided || !DB_CATS[e.cat] || DB_CATS[e.cat].group !== 'expense') return;
+    if(!dbIsExpenseEntry(e)) return;
     if(e.date < fromKey || e.date > toKey) return;
     expenses = dbRound(expenses + e.amount);
   });
@@ -2916,8 +2916,8 @@ function girviOutstandingWithPenalty(g){
 
 // ── PROFIT SUMMARY HELPERS ───────────────────────────────────────────
 
-// Day Book expenses for P&L (docs/DAYBOOK-SPEC-v2.md §1). Only group:'expense'
-// entries count — Owner Drawings/Capital are equity movements, never a cost.
+// Day Book expenses for P&L (docs/DAYBOOK-SPEC-v2.md §1). Only dbIsExpenseEntry()
+// entries count (preset expense categories, and typed Debits not flagged notExpense) — Owner Drawings/Capital are equity movements, never a cost.
 // Called with no args, totals across all time (calcAllTimeProfit); called
 // with (year, month), totals that calendar month (calcMonthProfit). Derived
 // at render time from S.dayBook.entries — no new stored field.
@@ -2935,8 +2935,7 @@ function calcDayBookExpenses(year, month){
   }
   var byCat = {}, total = 0;
   (S.dayBook && S.dayBook.entries || []).forEach(function(e){
-    if(e.voided) return;
-    if(!DB_CATS[e.cat] || DB_CATS[e.cat].group !== 'expense') return;
+    if(!dbIsExpenseEntry(e)) return;
     if(filterByMonth && (e.date < monthStartKey || e.date > monthEndKey)) return;
     total = dbRound(total + e.amount);
     byCat[e.cat] = dbRound((byCat[e.cat]||0) + e.amount);

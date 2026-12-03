@@ -9125,6 +9125,76 @@ test('SB-01: money paid after a full refund can be refunded again, and the store
   assert(!a.said.some(function(m){ return /Already fully refunded/.test(m); }), 'must not say already fully refunded, got ' + JSON.stringify(a.said));
 });
 
+// ── Pilot fix 1 (audit DB-1): karigar cash on a day with no other movement ──
+// The next day's opening must include it, or the next close shows a false shortage.
+test('DB-1: karigar salary cash on a quiet day is inside the next day\'s opening', function(){
+  var a = _dbHarness();
+  a.S.dayBook.opening = { date:'2026-09-01', amount:10000, ts:'2026-09-01T00:00:00.000Z' };
+  a.S.karigars = [{ id:'kA', name:'Ramu', kind:'salary' }];
+  a.S.kgSalary = [{ id:'ks1', karigarId:'kA', type:'PAYMENT', mode:'cash', amountPaise:300000, date:'2026-09-02', ts:'2026-09-02T05:00:00.000Z' }];
+  var d2 = a.dbDayView('2026-09-02');
+  assert(d2.closing === 7000, 'day 2 closing should be 7000, got ' + d2.closing);
+  assert(a.dbOpening('2026-09-03') === 7000, 'day 3 must open at 7000, got ' + a.dbOpening('2026-09-03'));
+});
+
+test('DB-1: karigar order payment after a close, on a quiet day, is inside the next opening', function(){
+  var a = _dbHarness();
+  a.S.dayBook.closes = [{ date:'2026-09-01', opening:10000, autoIn:0, autoOut:0, manualIn:0, manualOut:0, closing:10000, counted:10000, diff:0, restatements:[], countCorrections:[] }];
+  a.S.karigars = [{ id:'kA', name:'Ramu' }];
+  a.S.karigarPayments = [{ id:'kp1', karigarId:'kA', type:'cash', mode:'cash', amount:2500, dbPost:true, date:'2026-09-02', ts:'2026-09-02T05:00:00.000Z' }];
+  assert(a.dbDayView('2026-09-02').closing === 7500, 'day 2 closing should be 7500');
+  assert(a.dbOpening('2026-09-03') === 7500, 'day 3 must open at 7500, got ' + a.dbOpening('2026-09-03'));
+});
+
+// ── Pilot fix 2 (audit DB-3): a typed Day Book Debit is an expense in P&L ──
+test('DB-3: a typed Debit (otherOut) counts in calcDayBookExpenses and Cash Flow expenses', function(){
+  var a = _dbHarness();
+  a.dbAddEntry('2026-09-05', 'out', 25000, 'otherOut', 'Shop rent September', function(){});
+  var exp = a.calcDayBookExpenses(2026, 8);
+  assert(exp.total === 25000, 'P&L expenses should be 25000, got ' + exp.total);
+  var all = a.calcDayBookExpenses();
+  assert(all.total === 25000, 'all-time expenses should be 25000, got ' + all.total);
+});
+
+test('DB-3: a voided Debit, a Credit and an entry flagged notExpense are NOT expenses', function(){
+  var a = _dbHarness();
+  a.dbAddEntry('2026-09-05', 'out', 100, 'otherOut', 'Tea', function(){});
+  a.dbAddEntry('2026-09-05', 'in', 900, 'otherIn', 'Nose pin sold', function(){});
+  a.dbAddEntry('2026-09-05', 'out', 4000, 'otherOut', 'Personal withdrawal', function(){}, null, null, null, true);
+  a.dbAddEntry('2026-09-05', 'out', 700, 'otherOut', 'Typed by mistake', function(){});
+  var mistake = a.S.dayBook.entries.filter(function(e){ return e.note === 'Typed by mistake'; })[0];
+  mistake.voided = true;
+  assert(a.calcDayBookExpenses(2026, 8).total === 100, 'only the 100 Tea counts, got ' + a.calcDayBookExpenses(2026, 8).total);
+});
+
+test('DB-3: a financier payment typed through finAddPayment-style entry is not an expense', function(){
+  var a = _dbHarness();
+  a.S.dayBook.entries.push({ id:'old1', date:'2026-09-05', dir:'out', amount:40000, cat:'otherOut', note:'Paid to financier Mehta: Oct interest', kind:'manual', voided:false });
+  assert(a.calcDayBookExpenses(2026, 8).total === 0, 'an older financier payment (no flag) must not count as expense');
+});
+
+test('DB-3: net profit drops by the typed Debit', function(){
+  var a = _dbHarness();
+  var before = a.calcMonthProfit(2026, 8).netProfit;
+  a.dbAddEntry('2026-09-05', 'out', 25000, 'otherOut', 'Shop rent September', function(){});
+  var after = a.calcMonthProfit(2026, 8).netProfit;
+  assert(approxEqual(before - after, 25000, 0.5), 'profit should fall by 25000: before ' + before + ' after ' + after);
+});
+
+
+test('DB-3 tick: Add Entry passes the "Not a shop expense" tick through, only for a Debit', function(){
+  var a = _dbHarness();
+  var vals = { 'db-entry-amt':{value:'4000'}, 'db-entry-note':{value:'Took cash for home'}, 'db-entry-acct':{value:''}, 'db-entry-party':{value:''}, 'db-entry-notexp':{checked:true}, 'db-entry-modal':{classList:{remove:function(){}, add:function(){}}} };
+  var _o = a.document.getElementById; a.document.getElementById = function(id){ return vals[id] || _o.call(a.document, id); };
+  a.dbUiDate = function(){ return '2026-09-05'; };
+  a._dbEntryCat = 'otherOut';
+  a.dbSubmitEntry();
+  var e = a.S.dayBook.entries.filter(function(x){ return x.note === 'Took cash for home'; })[0];
+  assert(e && e.notExpense === true, 'the ticked Debit should be saved with notExpense: ' + JSON.stringify(e));
+  assert(a.calcDayBookExpenses(2026, 8).total === 0, 'a ticked Debit must not count as an expense');
+});
+
+
 Promise.all(asyncTests).then(function(){
   console.log('\n' + '='.repeat(50));
   console.log(passed + ' passed, ' + failed + ' failed');
