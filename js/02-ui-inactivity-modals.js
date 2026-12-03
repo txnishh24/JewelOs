@@ -1621,7 +1621,8 @@ function buildSaleObj(){
     splitPayments:splitPaymentsB,
     lockedRates:{g24:S.rates.g24,g22:S.rates.g22,g18:S.rates.g18,g14:S.rates.g14,sil:S.rates.sil},
     notes:(document.getElementById('s-notes')||{value:''}).value,
-    billType: _saleFormBillType || 'gst'
+    billType: _saleFormBillType || 'gst',
+    seller: sellerSnapshot()   // audit fix 17: shop name/GSTIN/city/phone as on the day of this bill
   };
 }
 
@@ -2262,7 +2263,20 @@ var _saleFormBillType = 'gst'; // bill type selected on the sales form
 
 // Only a shop with a valid GSTIN may charge GST or print a Tax Invoice. Every
 // other bill is a Memo Bill with no GST at all (Tanish 1 Oct).
-function shopCanChargeGST(){ return isValidGSTIN(SAAS && SAAS.shop && SAAS.shop.gstin); }
+// Audit fix 17: the seller's details (name, city, phone, GSTIN) are copied onto
+// each bill when it is made, so editing Settings later never rewrites an old
+// bill. An old bill without the copy falls back to the live shop details.
+function sellerSnapshot(){
+  var sh = (typeof SAAS !== 'undefined' && SAAS && SAAS.shop) || {};
+  return { name:String(sh.name||''), city:String(sh.city||''), phone:String(sh.phone||''),
+           gstin:String(sh.gstin||'').trim().toUpperCase() };
+}
+function billSeller(sale){
+  var s = sale && sale.seller;
+  if(s && (s.name || s.gstin)) return s;
+  return (typeof SAAS !== 'undefined' && SAAS && SAAS.shop) || {};
+}
+function shopCanChargeGST(shop){ return isValidGSTIN((shop || (SAAS && SAAS.shop) || {}).gstin); }
 
 function setSaleFormBillType(type){
   if(type === 'gst' && !shopCanChargeGST()){
@@ -2300,7 +2314,7 @@ function setSaleFormBillType(type){
 }
 
 function setBillType(type){
-  if(type === 'gst' && !shopCanChargeGST() && !(CURRENT_SALE_FOR_PDF && (parseFloat(CURRENT_SALE_FOR_PDF.gst)||0) > 0)) type = 'memo';
+  if(type === 'gst' && !shopCanChargeGST(billSeller(CURRENT_SALE_FOR_PDF)) && !(CURRENT_SALE_FOR_PDF && (parseFloat(CURRENT_SALE_FOR_PDF.gst)||0) > 0)) type = 'memo';
   _billType = type;
   var gstBtn  = document.getElementById('btype-gst');
   var memoBtn = document.getElementById('btype-memo');
@@ -2332,10 +2346,10 @@ function buildInvoiceHTML(sale, billType){
   if(!billType) billType = _billType || 'gst';
   // GST lines print only for a shop that may charge GST -- or for a sale that
   // actually charged it, so an old bill's total still adds up on reprint.
-  var isGST  = (billType === 'gst') && (shopCanChargeGST() || (parseFloat(sale.gst)||0) > 0);
+  var isGST  = (billType === 'gst') && (shopCanChargeGST(billSeller(sale)) || (parseFloat(sale.gst)||0) > 0);
 
   // ── Shop details from SAAS (dynamic — never hardcoded) ──────────────
-  var shop     = (SAAS && SAAS.shop) || {};
+  var shop     = billSeller(sale);   // frozen on the bill at sale time (audit fix 17)
   // Escaped once here: every use below is HTML, and a manager can edit these.
   var shopName = escHtml(shop.name  || 'My Jewellery Shop');
   var shopCity = escHtml(shop.city  || '');
@@ -2441,7 +2455,7 @@ function buildInvoiceHTML(sale, billType){
 
   // ── Header label ────────────────────────────────────────────────────
   // QA 30 Sep: only a shop with a valid GSTIN may title the bill "Tax Invoice".
-  var _taxInvoice = isGST && shopCanChargeGST();
+  var _taxInvoice = isGST && shopCanChargeGST(shop);
   var invoiceLabel = _taxInvoice ? 'Tax Invoice' : 'Memo Bill';
   var invoiceColor = _taxInvoice ? '#1a5fd4' : '#8a6a1f';
 
