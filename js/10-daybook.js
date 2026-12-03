@@ -31,6 +31,22 @@ var DB_CATS = {
   adjust:        {dir:null,  label:'Adjustment',        group:'system',   icon:'🔄', color:'var(--text3)'}
 };
 
+// Is this Day Book entry a shop expense (reduces profit)? Preset expense
+// categories always are. A typed Debit (otherOut) is an expense unless it
+// carries notExpense:true (audit DB-3). Financier payments are loan
+// repayments, not shop costs: new ones are flagged by finAddPayment, and
+// older ones are recognised by their note so the live data needs no migration.
+function dbIsExpenseEntry(e){
+  if(!e || e.voided) return false;
+  var c = DB_CATS[e.cat];
+  if(!c) return false;
+  if(c.group === 'expense') return true;
+  if(e.cat !== 'otherOut') return false;
+  if(e.notExpense === true) return false;
+  if(/^Paid to financier /.test(e.note || '')) return false;
+  return true;
+}
+
 // Icon/color for auto lines (docs/DAYBOOK-SPEC-v2.md §3.1) — keyed by
 // src, not DB_CATS, because an auto line's cat (e.g. 'sale-refund',
 // 'girvi-disbursement') is a free-form label, not a DB_CATS key.
@@ -438,6 +454,12 @@ function dbMovementDatesInRange(loKey, hiKeyExclusive, loInclusive){
     }
   });
   (S.dayBook.entries||[]).forEach(function(e){ if(!e.voided && !e.acct) consider(e.date); });
+  // Karigar cash (E salary register, F order payments) posts lines in dbAutoLines,
+  // so its days must be walked here too. Missing them made the next opening too high
+  // and the next close show a false shortage (audit DB-1). dbNetMovement(d) decides
+  // what actually counts; here we only list the dates.
+  (S.kgSalary||[]).forEach(function(e){ consider(dbDayKey(e.date || e.ts)); });
+  (S.karigarPayments||[]).forEach(function(e){ consider(dbDayKey(e.date || e.ts)); });
   return Object.keys(set).sort();
 }
 
@@ -641,7 +663,7 @@ function dbCleanParty(party){
 }
 
 // party is last (after cb) so existing positional callers are unaffected.
-function dbAddEntry(dateKey, dir, amount, cat, note, cb, party, srcClose, acct){
+function dbAddEntry(dateKey, dir, amount, cat, note, cb, party, srcClose, acct, notExpense){
   if(isStaff()){ if(cb) cb(new Error('staff-blocked')); return; }   // R30 A2
   if(dir !== 'in' && dir !== 'out'){ if(cb) cb(new Error('invalid-dir')); return; }
   if(!(amount > 0)){ if(cb) cb(new Error('invalid-amount')); return; }
@@ -665,6 +687,7 @@ function dbAddEntry(dateKey, dir, amount, cat, note, cb, party, srcClose, acct){
   var cleanParty = dbCleanParty(party);
   if(cleanParty) entry.party = cleanParty;
   if(acct) entry.acct = acct;   // money went through this account, not the cash drawer
+  if(notExpense === true) entry.notExpense = true;   // a Debit that is not a shop cost (loan repayment, personal withdrawal): kept out of P&L
   if(srcClose) entry.srcClose = srcClose;   // R27: the close that posted this shortfall/excess; reopening that close reverses it
   S.dayBook.entries.push(entry);
   saasActivityLog('daybook', (dir==='in'?'Cash in ':'Expense ')+fmt(entry.amount)+' '+DB_CATS[cat].label+' on '+dateKey);
