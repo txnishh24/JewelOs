@@ -9068,6 +9068,7 @@ test('Orders P1-3: an unbilled open order can still change status normally', fun
   var t = _ordRevApp(_ordWithAdvance());
   t.a.updateOrdStatus('o1', 'progress');
   assert(t.o.status === 'progress' && t.saves() === 1, 'normal move works: ' + t.o.status);
+});
 
 // ── Pilot fix 1 (audit DB-1): karigar cash on a day with no other movement ──
 // The next day's opening must include it, or the next close shows a false shortage.
