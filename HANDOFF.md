@@ -81,9 +81,9 @@ or re-add tier UI.
 
 ## LOG — newest first
 
-### 2026-12-03 (two-hundred-and-fifty-sixth entry) - Claude Code (cloud session) - Pilot fix 1: order advance can no longer be reversed twice; billed orders can no longer go back to Ready. Branch `claude/project-thread-p5gure`, draft PR, NOT merged, NOT deployed
+### 2026-12-03 (pilot fix 1 entry; number may clash after merges) - Claude Code (cloud session) - Pilot fix 1: order advance can no longer be reversed twice; billed orders can no longer go back to Ready. Branch `claude/project-thread-p5gure`, draft PR, NOT merged, NOT deployed
 
-(Renumbered after merging main, which already had a 255th entry.) E2E on a PC worktree, first run: 34 passed, 9 failed; failures were timeouts or also failed on main, none specific to this PR (details in the PR thread). A clean re-run is pending.
+E2E on the PC (commit before the latest main merges): 40 passed, 3 failed. Two passed on re-run; `edit-bill :50` (live total preview) failed twice on the PR and passed on newer main, and had also failed on the older main, so a run on the merged head is still pending.
 
 - **What was wrong (Orders audit P1-1, P1-3):** Reverse stayed on a payment after it was reversed, so a second tap added a second reversal. Advance went to minus 30,000 and the Day Book showed two cash-outs. A billed order could also be set back to "Ready", which brought the Reverse and Add Payment buttons back while the bill still deducted the advance.
 - **Fix (`js/04-orders-detail.js` only):** new helper `ordPaymentReversed`. `reversePayment` now refuses a payment that already has a reversal, refuses reversing a reversal row, and refuses any order that is billed, delivered or cancelled. It re-checks inside the confirm step. The Reverse button is hidden once a payment is reversed. `updateOrdStatus` refuses any status change on a billed order, and the status buttons are hidden for billed orders.
@@ -94,6 +94,19 @@ or re-add tier UI.
 
 → FOR COWORK: nothing to do beyond noting pilot fix 1 is in a PR; reversal of an already double-reversed live order, if any exists, needs a manual look.
 → FOR TANISH: review and merge the PR when ready. Do a quick click test on the phone after merge: reverse a payment, confirm the Reverse button disappears from it.
+
+### 2026-12-03 (pilot-fix entry, number may clash after merges) - Claude Code (cloud session) - pilot fixes SB-01 (refund cap) and SB-03 (delete after return). Branch `claude/project-thread-qpytsa`, draft PR, NOT merged, NOT deployed
+
+- **SB-01, refund bigger than money received (js/01 `openRefundModal`, `_submitRefund`):** the cap is now the money actually received on the bill (`calcSaleTotals(sale).adv`, which includes later Record Payments) minus earlier refunds, not the bill total. A bill with nothing received refuses a refund with a plain message. `refundStatus` is `full` when all received money has been returned.
+- **SB-01, balance after refund (js/02 `calcSaleTotals`):** new fields `refunded` and `fullyRefunded`. When all received money has been refunded the bill's `bal` is 0, so the customer drops out of the dues list and Record Payment is no longer offered. Old bills that were refunded above what was received (the bug's legacy) also show 0, not a phantom debt. A small partial refund (price correction) leaves `bal` as before.
+- **SB-03, delete after a return (js/03 `deleteSale`):** a bill with any refund, returned item or `refundStatus` can no longer be deleted or voided (owner or manager). Reason: delete restored the original product while the return had already created its own RET- stock row (one chain became two), and the refund's cash-out vanished from the Day Book because it lives inside the bill. This is the audit's Stage 1 item 7. Void-instead-of-delete (Stage 2 item 10) is NOT started.
+- **Not done on purpose:** unlinking an order when its bill is deleted (the other half of Stage 1 item 7, Orders P2-2) belongs to the Orders thread. A partly-paid bill with a partial refund keeps its balance due (we cannot tell what part of the bill the owner meant to cancel); a full return of the money closes it.
+- **Tests:** 10 new in `tests/regression.test.js` (section "SB-01 / SB-03"). 7 failed before the fix, all pass after. Reviewer note applied: the "REFUNDED" badge and the "Already fully refunded" guard now follow the live balance, so money paid after a full refund is not blocked.
+- **Checks (TZ=Asia/Kolkata):** syntax ok; regression 596/0 (was 586/0); karigar-v2 344/0; karigar-ledger-client 91/0; edge-functions 94/0; sql-kg-ledger and sql-store-history pass; checks/ scripts: scope, ids differ from main only by shifted line numbers, backup-check and roundtrip pass.
+- **Not verified:** `npm run test:e2e` (cloud cannot reach the backend, no test env file); a real phone or the 360/390px screens (no layout changed, only toast wording and numbers); the live URL.
+
+→ FOR COWORK: nothing - FYI only. Pilot habit until Stage 2: owner does refunds; to cancel a returned bill, keep it (refunded) rather than delete.
+→ FOR TANISH: review the PR; say "merge" to merge, "deploy" separately.
 
 ### 2026-12-03 (two-hundred-and-fifty-fifth entry; number may clash after merges) - Claude Code (cloud session) - pilot fixes 3 and 4 from the Day Book audit: karigar cash in opening balance, typed Debit counts as expense. Branch `claude/project-thread-lt5qo9`, draft PR, NOT merged, NOT deployed
 
