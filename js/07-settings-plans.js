@@ -14,7 +14,7 @@ function showPdfReport(){
   var _pv = function(v){ return shopHasNoCosts() ? NO_COST_MSG : v; };   // R33: no product has a cost: say so, not Rs 0
   var shopName = escHtml(SAAS.shop?SAAS.shop.name:'My Shop'); // HTML-only in this report
   var pending  = S.sales.reduce(function(s,x){return s+calcSaleTotals(x).bal;},0);
-  var girviTot = (S.girvi||[]).filter(function(g){return g.status!=='closed';}).reduce(function(s,g){return s+girviOutstanding(g);},0);
+  var girviTot = (S.girvi||[]).filter(function(g){return !g._deleted && g.status!=='closed';}).reduce(function(s,g){return s+girviOutstanding(g);},0);
 
   var html =
     '<div style="font-family:Arial,sans-serif;color:#111;max-width:580px;margin:0 auto;">'+

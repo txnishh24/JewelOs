@@ -9010,6 +9010,91 @@ test('R34 D: Category table: a category whose sales are all cost-missing has pro
 });
 
 
+// ── Reports audit fixes (3 Dec 2026, audit-report/modules/REPORTS-REVIEW.md R-1, R-5, R-6) ──
+function _repShop(role){
+  var a = require('./harness.js').loadApp();
+  a.SAAS.user = { role: role || 'owner', name: 'T' };
+  a.SAAS.shop = { name: 'Test Shop', gstin: '27ABCDE1234F1Z5' };
+  a.S.products = [{ id:'p1', cat:'Rings', costRate:6500 }];
+  a.S.sales = []; a.S.girvi = [];
+  return a;
+}
+function _repItem(){ return { pid:'p1', name:'Ring', metal:'gold', purity:'22K', weight:10, qty:1, lockedRate:7000, making:0, diamond:0, costRate:6500, costSnap:true }; }
+
+test('Reports R-1: GSTR-1 invoice date is DD-MM-YYYY of the local bill day (a 00:30 bill is not the previous UTC day)', function(){
+  var a = _repShop('owner'), cap = null;
+  a.document.body.removeChild = function(){};
+  a.Blob = function(parts){ cap = parts.join(''); };
+  a.URL = { createObjectURL:function(){ return 'x'; }, revokeObjectURL:function(){} };
+  a.S.sales = [{ id:'s1', invNo:'GST-1', date:new Date(2026,11,1,0,30).toISOString(), customer:'A', gst:3, discount:0, items:[_repItem()], lockedGrand:72100, advance:72100 }];
+  a.exportGSTR1Month('2026-12');
+  var row = (cap||'').split('\n')[1] || '';
+  assert(row.split(',')[2] === '01-12-2026', 'invoice date column should be 01-12-2026, got row: ' + row);
+});
+
+test('Reports R-5: an archived (deleted) girvi loan is left out of interest income, cash flow, the Girvi Portfolio and the PDF', function(){
+  var a = _repShop('owner');
+  a.S.girvi = [{ id:'g1', grvNo:'G1', customer:'C', principal:100000, interestRate:2, rateType:'monthly', startDate:'2026-06-01', status:'active', _deleted:true, _deletedAt:'2026-11-01', payments:[{ type:'payment', amount:6000, date:'2026-11-10' }] }];
+  assert(a.calcMonthProfit(2026,10).revenue === 0, 'archived loan interest counted in month revenue');
+  assert(a.calcAllTimeProfit().revenue === 0, 'archived loan interest counted in all-time revenue');
+  var cf = a.calcCashFlow('2026-06-01','2026-06-30');
+  assert(cf.girviOut === 0 && cf.girviIn === 0, 'archived loan counted in cash flow: ' + JSON.stringify(cf));
+  a.repYear = 2026; a.repMonth = 10;
+  a.renderReports();
+  assert(!/G1/.test(a.document.getElementById('rep-girvi').innerHTML), 'archived loan listed on the Girvi Portfolio');
+  a.showPdfReport();
+  assert(!/1,0[0-9],[0-9]{3}/.test(a.document.getElementById('pdf-preview-body').innerHTML), 'archived loan counted in the PDF girvi exposure');
+});
+
+test('Reports R-5: a live girvi loan still counts (the filter only drops archived ones)', function(){
+  var a = _repShop('owner');
+  a.S.girvi = [{ id:'g2', grvNo:'G2', customer:'C', principal:100000, interestRate:2, rateType:'monthly', startDate:'2026-06-01', status:'active', payments:[{ type:'payment', amount:6000, date:'2026-11-10' }] }];
+  assert(a.calcMonthProfit(2026,10).revenue > 0, 'live loan interest should be counted');
+  a.repYear = 2026; a.repMonth = 10;
+  a.renderReports();
+  assert(/G2/.test(a.document.getElementById('rep-girvi').innerHTML), 'live loan should be listed on the Girvi Portfolio');
+});
+
+test('Reports R-6: a read-only user sees no girvi, no pending aging, no Credit Given and no customer dues on Reports', function(){
+  var a = _repShop('readonly'), now = new Date();
+  a.S.girvi = [{ id:'g3', grvNo:'G3', customer:'Secret Borrower', principal:50000, interestRate:2, rateType:'monthly', startDate:'2026-10-01', status:'active', payments:[] }];
+  a.S.sales = [{ id:'s2', invNo:'7', date:now.toISOString(), customer:'Due Customer', phone:'9000000000', gst:0, items:[_repItem()], lockedGrand:70000, advance:1000 }];
+  a.repYear = now.getFullYear(); a.repMonth = now.getMonth();
+  a.renderReports();
+  assert(!/Secret Borrower/.test(a.document.getElementById('rep-girvi').innerHTML), 'girvi borrower shown to read-only');
+  assert(!/Due Customer/.test(a.document.getElementById('rep-aging').innerHTML), 'pending aging shown to read-only');
+  assert(!/Credit Given/.test(a.document.getElementById('rep-metrics').innerHTML), 'Credit Given shown to read-only');
+  assert(!/Due:/.test(a.document.getElementById('rep-top-custs').innerHTML), 'customer due shown to read-only');
+  assert(!/69,000/.test(a.document.getElementById('sales-hist').innerHTML), 'per-bill balance shown to read-only in Sales in month');
+});
+
+test('Reports R-6: owner and manager still see girvi, aging and Credit Given', function(){
+  ['owner','manager'].forEach(function(role){
+    var a = _repShop(role), now = new Date();
+    a.S.girvi = [{ id:'g4', grvNo:'G4', customer:'Borrower', principal:50000, interestRate:2, rateType:'monthly', startDate:'2026-10-01', status:'active', payments:[] }];
+    a.S.sales = [{ id:'s3', invNo:'8', date:now.toISOString(), customer:'Due Customer', gst:0, items:[_repItem()], lockedGrand:70000, advance:1000 }];
+    a.repYear = now.getFullYear(); a.repMonth = now.getMonth();
+    a.renderReports();
+    assert(/Borrower/.test(a.document.getElementById('rep-girvi').innerHTML), role + ': girvi missing');
+    assert(/Due Customer/.test(a.document.getElementById('rep-aging').innerHTML), role + ': aging missing');
+    assert(/Credit Given/.test(a.document.getElementById('rep-metrics').innerHTML), role + ': Credit Given missing');
+  });
+});
+
+test('Reports R-6: read-only and staff cannot run the month CSV or GSTR-1 exports', function(){
+  ['readonly','staff'].forEach(function(role){
+    var a = _repShop(role), made = 0;
+    a.Blob = function(){ made++; };
+    a.URL = { createObjectURL:function(){ return 'x'; }, revokeObjectURL:function(){} };
+    a.document.body.removeChild = function(){};
+    a.safeConfirm = function(t, m, ok){ ok(); };
+    a.S.sales = [{ id:'s4', invNo:'9', date:new Date().toISOString(), customer:'X', gst:3, items:[_repItem()], lockedGrand:72100, advance:72100 }];
+    a.repYear = new Date().getFullYear(); a.repMonth = new Date().getMonth();
+    a.exportMonthCSV(); a.exportGSTR1(); a.exportGSTR1Month(a.dbDayKey(new Date()).slice(0,7));
+    assert(made === 0, role + ' produced ' + made + ' export file(s)');
+  });
+});
+
 // ── Order advance double reversal (Orders audit P1-1, P1-3) ──────────────
 function _ordRevApp(order){
   var a = loadApp(); a.SAAS.user = { id:'u1', name:'o', role:'owner' }; a.SAAS.shop = { id:'s1', name:'T' };
