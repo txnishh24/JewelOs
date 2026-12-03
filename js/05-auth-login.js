@@ -1341,6 +1341,8 @@ function buildBackupPayload(){
       dayBook:    S.dayBook||null,
       stockMovements:   S.stockMovements||[],
       voidedInvNos:     S.voidedInvNos||[],
+      voidedSales:      S.voidedSales||[],
+      advanceReceipts:  S.advanceReceipts||[],
       activityLog:      (S.activityLog||[]).slice(0,100),
       auditLog:         (S.auditLog||[]).slice(0,100),
       purchaseAuditLog: (S.purchaseAuditLog||[]).slice(0,100),
@@ -1416,6 +1418,8 @@ function processBackupFile(input){
         if(d.dayBook)    S.dayBook     = d.dayBook;
         if(d.stockMovements)   S.stockMovements   = d.stockMovements;
         if(d.voidedInvNos)     S.voidedInvNos     = d.voidedInvNos;
+        if(d.voidedSales)      S.voidedSales      = d.voidedSales;
+        if(d.advanceReceipts)  S.advanceReceipts  = d.advanceReceipts;
         if(d.activityLog)      S.activityLog      = d.activityLog;
         if(d.auditLog)         S.auditLog         = d.auditLog;
         if(d.purchaseAuditLog) S.purchaseAuditLog = d.purchaseAuditLog;

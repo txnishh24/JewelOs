@@ -81,6 +81,15 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-03 (Lane 2 package P0 entry; number may clash after merges) - Claude Code (cloud session) - P0 data keys: `S.voidedSales` and `S.advanceReceipts` registered once. Branch `claude/project-thread-p5q16a`, draft PR, NOT merged, NOT deployed
+
+- **What:** two new empty shop lists added to every place shop data travels: cloud load and save (`js/01`), device cache save, load and normalise (`js/04`), backup export and restore (`js/05`), plus `checks/roundtrip.js`. Nothing reads or writes them yet; later packages (P5 void, P6 advance) only fill them, so they never touch these lists again.
+- **Also:** `check.bat` now runs every `tests/pkg-*.test.js` automatically. New test file `tests/pkg-data-keys.test.js` (7 tests).
+- **Checked here:** syntax of all js files, regression (618 pass with TZ=Asia/Kolkata; the two time-zone tests fail only because the cloud box runs UTC), karigar tests, edge-functions 94, role-check, `checks/` scripts (backup-check and roundtrip clean, 35 keys).
+- **NOT verified:** `npm run test:e2e` (cannot run from the cloud; the save path changed, so one e2e run on shop 77c4aefe is needed), real phone, `store-proxy` role check (S1 must add the two keys to its list).
+- → FOR COWORK: queue one e2e on main after merge (one run at a time on 77c4aefe); tell S1 to include `voidedSales` and `advanceReceipts`.
+- → FOR TANISH: merge when ready; nothing to deploy for this alone.
+
 ### 2026-12-03 (two-hundred-and-fifty-fifth entry; number may clash with other threads' entries) - Claude Code (cloud session) - Reports fixes R-1, R-5, R-6 from the Reports audit. Branch `claude/project-thread-vyrinu`, PR #15, NOT merged, NOT deployed
 
 - Tanish said "go" on three small fixes from `audit-report/modules/REPORTS-REVIEW.md` (same PR #15 as the audit report).

@@ -51,6 +51,11 @@ node tests\sql-kg-ledger.test.mjs
 if errorlevel 1 set FAILED=1
 node tests\sql-store-history.test.mjs
 if errorlevel 1 set FAILED=1
+rem Package tests: every tests\pkg-*.test.js runs automatically, so a new package adds a file and never edits this list.
+for %%F in (tests\pkg-*.test.js) do (
+  node "%%F"
+  if errorlevel 1 set FAILED=1
+)
 
 echo.
 echo [3/3] Looking for things the code refers to that were never created...
