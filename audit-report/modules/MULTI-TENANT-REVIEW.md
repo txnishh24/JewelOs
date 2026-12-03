@@ -17,7 +17,7 @@
 
 **Verdict: CONDITIONALLY READY for a trusted-shop pilot. NOT READY for commercial production.**
 
-- **Pilot is fine if:** the shop's owner is the only login, or the staff are family or fully trusted. Also, take a manual backup before the pilot starts.
+- **Pilot is fine if:** the shop's owner is the only login, or the staff are family or fully trusted. Also, take a manual backup before the pilot starts, and run a daily backup for as long as the pilot lasts.
 - **Before you sell to strangers:** fix MT-1 to MT-6 below.
 
 ---
@@ -27,10 +27,10 @@
 | Question | Answer |
 |---|---|
 | Can shop A read shop B's data? | **No.** No path found (details in "What is solid"). |
-| Can shop A write shop B's data? | **No** through `store-proxy`, the ledger or the counters. One narrow cross-tenant *loss* path exists through the shared `auth_store` arrays (MT-6, MT-7). |
+| Can shop A write shop B's data? | **No** through `store-proxy`, the ledger or the counters. One narrow cross-tenant *loss* path exists through the shared `auth_store` arrays (MT-7). |
 | Can a staff login exceed its role inside its own shop? | **Yes, fully.** `ROLE_CHECK_MODE=log` (MT-1), and the rules have gaps even under `enforce` (MT-2). |
-| Can one tenant hurt the others' availability? | **Yes.** Through the shared `auth_store` rows (MT-4) and open signup (MT-5). |
-| Can a shop recover from a bad save? | **Only within about 24 hours** (`store_history`), and there is no off-database backup (MT-3). |
+| Can one tenant hurt the others' availability? | **Yes.** Through the shared `auth_store` rows (MT-5) and open signup (MT-6). |
+| Can a shop recover from a bad save? | **Only within about 24 hours** (`store_history`), and there is no off-database backup (MT-4). |
 
 **CONDITIONALLY READY** (trusted pilot) / **NOT READY** (commercial production).
 
@@ -116,7 +116,7 @@ None confirmed.
 **MT-3. Staff, manager and read-only logins download the entire shop, including owner-only data.** *Confirmed (code). Matches R37's "role leaks" class.*
 - Where: `store-proxy/index.ts:350-367` returns `rows[0]` unfiltered for every role in `CAN_READ`; the client then caches it in `ssj_cache` (`js/04-orders-detail.js:796`).
 - Failure: a read-only login calls the GET in devtools (or reads `localStorage.ssj_cache`) and sees cost prices (`costRate`, `costSnap`), purchase bills and suppliers, karigar names and payments, profit inputs and full customer KYC. CLAUDE.md marks karigar names and purchases owner-only.
-- Fix (not done): strip owner-only keys server-side for non-owner GETs, and make `checkRoleWrite` treat those keys as "unchanged when absent" so a staff save cannot erase them. This is the blob design's hardest limit (CLAUDE.md: "per-module permissions cannot be fixed incrementally").
+- Fix (not done): strip owner-only keys server-side for non-owner GETs. On a non-owner PUT, copy those keys back from the stored blob into the incoming blob before `store_cas_write`, keeping the `_v` check as is, so a staff save can neither erase nor change them. This is the blob design's hardest limit (CLAUDE.md: "per-module permissions cannot be fixed incrementally").
 
 **MT-4. No backup, and server history keeps only about 24 hours.** *Confirmed (code + HANDOFF). Known, deliberately postponed.*
 - Where: `014_history_anchor_and_accrual_owner_only.sql` keeps the newest 3 snapshots plus the oldest one from the last 24 h. A snapshot is taken only on a >20 % shrink or once per 6 h. HANDOFF says backups (`tools/backup-store.js`) are postponed to launch day; the Free plan has no database backups.
@@ -274,6 +274,6 @@ Run in this cloud session on `main` `cb80675`, Node 22.23.5, after `npm ci`:
 
 ## Final verdict
 
-**CONDITIONALLY READY** for a trusted-shop pilot. Conditions: owner-only or fully trusted staff logins, and a manual backup taken before the pilot.
+**CONDITIONALLY READY** for a trusted-shop pilot. Conditions: owner-only or fully trusted staff logins, a manual backup taken before the pilot, and a daily backup for the whole pilot (server history keeps only about 24 hours).
 
 **NOT READY** for commercial production. Shop-to-shop isolation is sound. But inside a shop, staff can silently change money records and erase the trail (MT-1, MT-2, MT-4). One tenant can also degrade the platform for all others (MT-5, MT-6).
