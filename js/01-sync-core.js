@@ -1384,9 +1384,9 @@ function _editBillExistingSplits(sale){
 }
 
 // Any refund -- partial too, not just full -- locks the bill against Edit.
-// A refund is money already paid out, capped against the lockedGrand of that
-// moment (openRefundModal/_submitRefund), and calcSaleTotals() knows nothing
-// about sale.refunds. Editing items/charges afterwards re-locks a new grand
+// A refund is money already paid out, capped against the money received at that
+// moment (openRefundModal/_submitRefund); calcSaleTotals() reads sale.refunds only
+// to zero the balance of a fully refunded bill. Editing items/charges afterwards re-locks a new grand
 // the refunds were never measured against (a ₹10,000 bill partly refunded
 // ₹6,000 then edited down to ₹5,000 is over-refunded, still marked
 // 'partial'), and calcRefundAdj() re-reads the CURRENT items and GST % for
@@ -2596,7 +2596,7 @@ function openRefundModal(saleId) {
   var sale=(S.sales||[]).find(function(x){return x.id===saleId;});
   if(!sale){toast('Sale not found');return;}
   if(!canEditBills()){ toast('Staff accounts cannot issue refunds. Ask the owner or a manager.'); return; }
-  if(sale.refundStatus==='full'){toast('Already fully refunded');return;}
+  if(calcSaleTotals(sale).fullyRefunded && sale.refundStatus==='full'){toast('Already fully refunded');return;} // live check: money paid after a full refund can still be refunded
   if(_refundDayClosed(sale)){ toast('That day is closed. Only the owner can issue this refund.'); return; }
   var t=calcSaleTotals(sale);
   var done=(sale.refunds||[]).reduce(function(s,r){return s+r.amount;},0);

@@ -9115,6 +9115,16 @@ test('SB-03: control: a bill with NO refund still deletes and restores its stock
   assert(a.S.products[0].qty === 1 && a.S.products[0].status === 'available', 'stock back exactly once, got qty ' + a.S.products[0].qty);
 });
 
+test('SB-01: money paid after a full refund can be refunded again, and the stored "full" flag does not block it', function(){
+  var a = sbApp(sbSale({ advance:10000, payStatus:'partial' }));
+  sbRefund(a, 10000);
+  assert(a.S.sales[0].refundStatus === 'full', 'control: full');
+  a.S.sales[0].extraPayments = [{ id:'e1', amount:5000, mode:'Cash', date:'2026-09-07T00:00:00.000Z' }];
+  assert(a.calcSaleTotals(a.S.sales[0]).fullyRefunded === false, 'new money means not fully refunded any more');
+  a.said.length = 0; a.openRefundModal('s1');
+  assert(!a.said.some(function(m){ return /Already fully refunded/.test(m); }), 'must not say already fully refunded, got ' + JSON.stringify(a.said));
+});
+
 Promise.all(asyncTests).then(function(){
   console.log('\n' + '='.repeat(50));
   console.log(passed + ' passed, ' + failed + ' failed');

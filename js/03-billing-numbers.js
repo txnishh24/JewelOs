@@ -696,8 +696,8 @@ function showCustHistory(encKey){
         '<div style="font-size:12px;color:var(--text3);">'+fmtDate(s.date)+' at '+fmtTime(s.createdAt||s.date)+'</div>'+
         '<div style="font-size:12px;color:var(--text3);">'+escHtml(salePayModes(s))+'</div>'+
         (s.paidAt?'<div style="font-size:11px;color:var(--success);margin-top:2px;">&#10003; Paid on '+fmtDate(s.paidAt)+'</div>':'')+
-        (s.refundStatus==='full'?'<div style="font-size:var(--text-xs);font-weight:700;color:#fff;background:var(--danger);border-radius:4px;padding:1px 7px;margin-top:3px;display:inline-block;">&#128260; REFUNDED</div>':'')+
-        (s.refundStatus==='partial'?'<div style="font-size:var(--text-xs);font-weight:700;color:#fff;background:var(--warning);border-radius:4px;padding:1px 7px;margin-top:3px;display:inline-block;">&#128260; PART REFUND</div>':'')+
+        (s.refundStatus==='full'&&calcSaleTotals(s).fullyRefunded?'<div style="font-size:var(--text-xs);font-weight:700;color:#fff;background:var(--danger);border-radius:4px;padding:1px 7px;margin-top:3px;display:inline-block;">&#128260; REFUNDED</div>':'')+
+        (s.refundStatus==='partial'||(s.refundStatus==='full'&&!calcSaleTotals(s).fullyRefunded)?'<div style="font-size:var(--text-xs);font-weight:700;color:#fff;background:var(--warning);border-radius:4px;padding:1px 7px;margin-top:3px;display:inline-block;">&#128260; PART REFUND</div>':'')+
       '</div>'+
       '<div style="text-align:right;">'+
         '<div style="font-weight:700;font-size:15px;color:var(--gold-dark);">'+fmt(t.grand)+'</div>'+
