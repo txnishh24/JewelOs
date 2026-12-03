@@ -81,9 +81,9 @@ or re-add tier UI.
 
 ## LOG — newest first
 
-### 2026-12-03 (two-hundred-and-fifty-fifth entry) - Claude Code (cloud session) - Pilot fix 1: order advance can no longer be reversed twice; billed orders can no longer go back to Ready. Branch `claude/project-thread-p5gure`, draft PR, NOT merged, NOT deployed
+### 2026-12-03 (two-hundred-and-fifty-sixth entry) - Claude Code (cloud session) - Pilot fix 1: order advance can no longer be reversed twice; billed orders can no longer go back to Ready. Branch `claude/project-thread-p5gure`, draft PR, NOT merged, NOT deployed
 
-(Entry number may clash with other pilot-fix threads running in parallel; renumber on merge.)
+(Renumbered after merging main, which already had a 255th entry.) E2E on a PC worktree, first run: 34 passed, 9 failed; failures were timeouts or also failed on main, none specific to this PR (details in the PR thread). A clean re-run is pending.
 
 - **What was wrong (Orders audit P1-1, P1-3):** Reverse stayed on a payment after it was reversed, so a second tap added a second reversal. Advance went to minus 30,000 and the Day Book showed two cash-outs. A billed order could also be set back to "Ready", which brought the Reverse and Add Payment buttons back while the bill still deducted the advance.
 - **Fix (`js/04-orders-detail.js` only):** new helper `ordPaymentReversed`. `reversePayment` now refuses a payment that already has a reversal, refuses reversing a reversal row, and refuses any order that is billed, delivered or cancelled. It re-checks inside the confirm step. The Reverse button is hidden once a payment is reversed. `updateOrdStatus` refuses any status change on a billed order, and the status buttons are hidden for billed orders.
@@ -94,6 +94,17 @@ or re-add tier UI.
 
 → FOR COWORK: nothing to do beyond noting pilot fix 1 is in a PR; reversal of an already double-reversed live order, if any exists, needs a manual look.
 → FOR TANISH: review and merge the PR when ready. Do a quick click test on the phone after merge: reverse a payment, confirm the Reverse button disappears from it.
+
+### 2026-12-03 (two-hundred-and-fifty-fifth entry; number may clash after merges) - Claude Code (cloud session) - pilot fixes 3 and 4 from the Day Book audit: karigar cash in opening balance, typed Debit counts as expense. Branch `claude/project-thread-lt5qo9`, draft PR, NOT merged, NOT deployed
+
+- **Fix 1 (audit DB-1):** `dbMovementDatesInRange` (`js/10-daybook.js`) now also lists days from `S.kgSalary` and `S.karigarPayments`. Before, a karigar cash payment on a day with no other movement was left out of the next day's opening, so the next close showed a false shortage.
+- **Fix 2 (audit DB-3):** new `dbIsExpenseEntry()` in `js/10-daybook.js`. A typed Debit (`otherOut`) is now an expense in `calcDayBookExpenses` (P&L, Month view) and in the cash-flow report (`js/01-sync-core.js`), unless it has `notExpense:true`. `dbAddEntry` takes a new last argument `notExpense`; `finAddPayment` (`js/07-settings-plans.js`) passes it, because paying a financier is not a shop cost. Older financier entries are recognised by their note ("Paid to financier ..."), so no data migration.
+- **Not touched:** Girvi renewal phantom cash (another thread), all other audit items.
+- **Tests:** 7 new tests in `tests/regression.test.js`, written first and seen failing (5 of 7 failed before the fix), now passing. Regression 592/0, karigar-v2 344/0, karigar-ledger-client 91/0 (run with `TZ=Asia/Kolkata`). All 13 `js/` files pass `node --check`. `checks/` scripts ran (acorn installed in a temp folder); backup-check and roundtrip clean; the other lists were not compared against a previous run.
+- **Not verified:** no screen was changed, so no phone check was needed or done. `npm run test:e2e` not run (needs the live backend and `.env.test`; cloud thread cannot). Not checked on real data. Closes already frozen with a wrong opening are not repaired. There is no "Not an expense" chip on the Add Entry screen yet: every typed Debit now counts as an expense, so a personal withdrawal typed as Debit would lower profit. Adding that chip is a small UI follow-up.
+- **Add-on, same PR (Tanish said "build the tick", 3 Dec):** Add Entry now has a "Not a shop expense" tick, shown only when Debit is chosen (`index.html` `#db-entry-notexp-row`, `js/10-daybook.js` `dbSetEntryCat` / `dbSubmitEntry`). Ticked = saved with `notExpense:true`, so it stays out of P&L. One new regression test (seen failing without the wiring); regression now 593/0. Phone check, emulated Chromium on the real `index.html` with synthetic data (no login, modal opened by script): 360px and 390px, no sideways scroll, tick row 44px tall, hidden when Credit is chosen. NOT checked on a real phone, and not by `npm run test:e2e` after this add-on.
+- → FOR COWORK: nothing - FYI only. Tell Tanish the two fixes and the tick are in the PR and unmerged.
+- → FOR TANISH: review the PR and say "merge". Say "deploy" separately. Decide if you want the "Not an expense" chip on Add Entry.
 
 ### 2026-12-02 (two-hundred-and-fifty-fourth entry) - Claude Code (cloud session) - fixes for the 253rd entry's phone-check findings. Branch `claude/project-thread-s3frbm`, PR #7, NOT merged, NOT deployed
 
