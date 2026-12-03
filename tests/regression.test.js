@@ -9067,6 +9067,19 @@ test('DB-3: net profit drops by the typed Debit', function(){
 });
 
 
+test('DB-3 tick: Add Entry passes the "Not a shop expense" tick through, only for a Debit', function(){
+  var a = _dbHarness();
+  var vals = { 'db-entry-amt':{value:'4000'}, 'db-entry-note':{value:'Took cash for home'}, 'db-entry-acct':{value:''}, 'db-entry-party':{value:''}, 'db-entry-notexp':{checked:true}, 'db-entry-modal':{classList:{remove:function(){}, add:function(){}}} };
+  var _o = a.document.getElementById; a.document.getElementById = function(id){ return vals[id] || _o.call(a.document, id); };
+  a.dbUiDate = function(){ return '2026-09-05'; };
+  a._dbEntryCat = 'otherOut';
+  a.dbSubmitEntry();
+  var e = a.S.dayBook.entries.filter(function(x){ return x.note === 'Took cash for home'; })[0];
+  assert(e && e.notExpense === true, 'the ticked Debit should be saved with notExpense: ' + JSON.stringify(e));
+  assert(a.calcDayBookExpenses(2026, 8).total === 0, 'a ticked Debit must not count as an expense');
+});
+
+
 Promise.all(asyncTests).then(function(){
   console.log('\n' + '='.repeat(50));
   console.log(passed + ' passed, ' + failed + ' failed');

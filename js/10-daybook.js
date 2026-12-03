@@ -1346,6 +1346,8 @@ function dbOpenEntryModal(){
   }
   var acctEl = document.getElementById('db-entry-acct');
   if(acctEl) acctEl.innerHTML = '<option value="">Cash (drawer)</option>'+(!isOwner() ? [] : (S.dayBook.accounts||[])).map(function(a){ return '<option value="'+escHtml(a.id)+'">'+escHtml(a.name)+'</option>'; }).join('');
+  var neEl = document.getElementById('db-entry-notexp'); if(neEl) neEl.checked = false;
+  var neRow = document.getElementById('db-entry-notexp-row'); if(neRow) neRow.style.display = 'none';
   var amtEl = document.getElementById('db-entry-amt'); if(amtEl) amtEl.value = '';
   var noteEl = document.getElementById('db-entry-note'); if(noteEl) noteEl.value = '';
   var partyEl = document.getElementById('db-entry-party'); if(partyEl) partyEl.value = '';
@@ -1388,6 +1390,10 @@ function dbFillParty(custId){
 function dbSetEntryCat(cat, el){
   _dbEntryCat = cat;
   document.querySelectorAll('.db-cat-chip').forEach(function(b){ b.classList.toggle('active', b === el); });
+  // The "Not a shop expense" tick only makes sense for money out; clear it when switching to money in.
+  var neRow = document.getElementById('db-entry-notexp-row'), neBox = document.getElementById('db-entry-notexp');
+  if(neRow) neRow.style.display = (cat === 'otherOut') ? 'flex' : 'none';
+  if(neBox && cat !== 'otherOut') neBox.checked = false;
 }
 
 function dbSubmitEntry(){
@@ -1406,12 +1412,13 @@ function dbSubmitEntry(){
   var party = _dbEntryParty
     ? {name:_dbEntryParty.name, phone:_dbEntryParty.phone, customerId:_dbEntryParty.id}
     : (partyIsPhone ? {name:'', phone:partyText} : {name:partyText, phone:''});
+  var notExp = _dbEntryCat === 'otherOut' && !!((document.getElementById('db-entry-notexp')||{}).checked);
   dbAddEntry(dbUiDate(), DB_CATS[_dbEntryCat].dir, amt, _dbEntryCat, note, function(err){
     if(err){ toast('⚠ Could not save: '+dbErrText(err)); return; }
     document.getElementById('db-entry-modal').classList.remove('open');
     toast('✓ Entry saved');
     renderDayBook();
-  }, party, null, acct);
+  }, party, null, acct, notExp);
 }
 
 function dbOpenVoidModal(entryId){
