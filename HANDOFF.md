@@ -81,6 +81,17 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-03 (Lane 2 package S1 entry; number may clash after merges) - Claude Code (cloud session) - S1 server role list (fix 19, code only). Branch `claude/r36-role-check`, draft PR, NOT merged, NOT deployed
+
+- **What:** `supabase/functions/store-proxy/role-check.ts` now also guards `voidedSales` and `advanceReceipts` (P0's keys). `voidedSales`: staff add nothing; a manager adds a record only for a bill that leaves `sales` in the same save, with the same invoice number; stored records are never removed or edited. `advanceReceipts`: staff and manager may add a receipt with a real amount above zero; a reversal receipt is manager only; stored receipts are never removed or edited. Missing key = empty list (old phones). Owner is unchanged.
+- **R36 branch:** the R36 rules are already in `main` (the branch was never on GitHub), so this branch starts from `main` bfccb30. The older R36 fix list (`docs/R36-FIX-QUEUE.md`, F1-F8) is NOT part of this PR.
+- **Not changed:** `ROLE_CHECK_MODE` stays `log`, no deploy, no migration, no client code, no new module.
+- **Tests:** new `tests/pkg-role-allowlist.test.js` (17 tests, runs inside check.bat's pkg loop). edge-functions 94 pass, regression 618 pass (TZ=Asia/Kolkata), karigar 344 + 91, pkg-data-keys 7, `checks/` scripts ran.
+- **Known, not mine:** `tests/role-check.test.mjs` has 1 failing test ("manager edits ... refund landed") on plain `main` too (49 pass, 1 fail before and after this change). Needs its own look.
+- **NOT verified:** `npm run test:e2e` (cannot run from the cloud), real phone, the rules against real P5/P6 saves (they do not exist yet; P5/P6 must be checked against these rules when built), `check.bat` itself (Windows; I ran its steps by hand).
+- → FOR COWORK: tell P5 (void) and P6 (advance) threads to run `tests/pkg-role-allowlist.test.js` and match these rules (`voidedSales` record needs the same `id` and `invNo` as the removed bill; receipts need `id` and `amount` > 0). Look into the 1 failing test in `role-check.test.mjs`.
+- → FOR TANISH: merge when ready. Nothing runs until `store-proxy` is deployed (needs your yes, later). After deploy it only logs; do not set `enforce` until the logs run clean for a week.
+
 ### 2026-12-03 (Lane 2 package P0 entry; number may clash after merges) - Claude Code (cloud session) - P0 data keys: `S.voidedSales` and `S.advanceReceipts` registered once. Branch `claude/project-thread-p5q16a`, draft PR, NOT merged, NOT deployed
 
 - **What:** two new empty shop lists added to every place shop data travels: cloud load and save (`js/01`), device cache save, load and normalise (`js/04`), backup export and restore (`js/05`), plus `checks/roundtrip.js`. Nothing reads or writes them yet; later packages (P5 void, P6 advance) only fill them, so they never touch these lists again.
