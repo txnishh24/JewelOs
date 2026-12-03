@@ -81,6 +81,25 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-03 (two-hundred-and-fifty-seventh entry, number may clash) - Claude Code (cloud session) - Girvi pilot fixes G1, G2, G3. Branch `claude/project-thread-w9cgzk`, draft PR, NOT merged, NOT deployed
+
+Source: `audit-report/modules/GIRVI-REVIEW.md` (PR #19) and `audit-report/FINAL-INTEGRATION-AUDIT.md` (PR #25), pilot fixes 1, 4, 5. A failing test was written for each bug first, then the fix.
+
+- **G2 renewal phantom cash (`js/08` `confirmGirviRenewal`, `js/10` C1):** the new loan now stores `renewalCashOut` = new principal minus what was owed. The Day Book posts only that extra cash (if any, and if the loan's mode is cash), not the whole principal. Loans renewed before this change have no such field, so their old Day Book line is left as it was (changing it could disturb already-closed days).
+- **G1 Full Redemption short-pay (`js/07` `submitGirviPayment`):** when type is Full and the amount leaves more than Rs 1 owed: staff and manager are refused with a message; the owner gets a "Write off Rs X?" confirm, and on yes a `waiver` payment for the exact shortfall is saved with a ledger line naming who approved. Paying the full amount behaves as before.
+- **G1 side effect (`js/01` `calcMonthProfit`, `calcAllTimeProfit`):** a waiver is no longer counted as interest earned. Before, any waiver was booked as profit.
+- **G3 financier interest (`js/04` new `girviFinancerDays`, used by `girviFinancerInterestAccrued` and `js/07` financier profile):** reads `closedAt` (the field every close path writes), with `closedDate` as fallback.
+- **Tests:** 4 new in `tests/regression.test.js` ("Girvi pilot fixes"). Each failed before the fix. All pass now.
+- **Checks (TZ=Asia/Kolkata):** syntax ok on all js; regression 590/0 (was 586); karigar-v2 344/0; karigar-ledger-client 91/0; edge-functions 94/0 (needed sucrase); `checks/` scripts run (scope, handlers, ids, css, loadorder need `acorn`, installed outside the repo); backup-check and roundtrip pass.
+- **Not verified:** `npm run test:e2e` (cloud cannot reach the backend); a real phone or 360/390px look (only change on screen is an existing confirm dialog and a toast, no new layout); sql tests (not run); `jewelos-bug-pattern-reviewer` was not run as a separate agent.
+- **Not fixed, still open:** G4 late penalty not booked, G5 renewal hides interest income, G6-G8 role checks, G11 closed-loan customer interest keeps growing on screen, renewal `startDate` UTC day (DB-2), Reports "girvi lent" still counts renewal principal (`calcCashFlow`). If the renewal principal is below what was owed, the cash the customer pays is not recorded anywhere.
+
+- **e2e (3 Dec, run on Tanish's PC, test shop 77c4aefe, PR commit c2ee57f):** 41 passed, 2 failed of 43; Girvi specs passed. `purchase.spec.js` (part-paid cash purchase) failed twice on the PR and also failed on origin/main (98d74b2) in the same overlapping window, then PASSED when run alone on main (1/1). `sale.spec.js` (cash sale) failed once on "Rates saved", passed on re-run. Likely cause: other e2e runs sharing the one test shop at the same time (a conflicting save rolls the bill back and shows a different message). Not proven. The PR has not had one clean full run on a quiet shop. Rule: never run two e2e runs against 77c4aefe at once.
+- **e2e re-run on a quiet shop (3 Dec, after merging main, PR commit 0b83619):** 43 of 43 passed, no re-runs needed. The order-retry spec (`failed-saves.spec.js:67`) also passed 3 of 3 alone on main (d55551e). The earlier failures were two e2e suites sharing shop 77c4aefe at the same time (server logs showed repeated 409 save conflicts from one address). PR #28 is e2e-clean.
+
+→ FOR COWORK: nothing - FYI only.
+→ FOR TANISH: review the draft PR; say "merge" to merge. Deploy is separate; say "deploy" when you want it live. After deploy, run e2e from E:\jewelos.
+
 ### 2026-12-03 (pilot-fix entry, number may clash after merges) - Claude Code (cloud session) - pilot fixes SB-01 (refund cap) and SB-03 (delete after return). Branch `claude/project-thread-qpytsa`, draft PR, NOT merged, NOT deployed
 
 - **SB-01, refund bigger than money received (js/01 `openRefundModal`, `_submitRefund`):** the cap is now the money actually received on the bill (`calcSaleTotals(sale).adv`, which includes later Record Payments) minus earlier refunds, not the bill total. A bill with nothing received refuses a refund with a plain message. `refundStatus` is `full` when all received money has been returned.

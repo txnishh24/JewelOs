@@ -9010,6 +9010,83 @@ test('R34 D: Category table: a category whose sales are all cost-missing has pro
 });
 
 
+// ── Girvi pilot fixes (audit G1, G2, G3) ─────────────────────────────────
+console.log('\nGirvi pilot fixes:');
+function girviPilotApp(role){
+  var a = loadApp(); a.SAAS.user = { id:'u1', name:'t', role:role || 'owner' }; a.SAAS.shop = { id:'s1', name:'T' };
+  a.dbInit(); a.S.sales = []; a.S.orders = []; a.S.products = [];
+  a.saveToCloud = function(cb){ if(typeof cb === 'function') cb(null); };
+  a.renderGirvi = function(){}; a.renderDash = function(){}; a.closeGirviDetail = function(){};
+  a.safeConfirm = function(t, m, ok){ a._lastConfirm = m; ok(); };   // owner taps "yes"
+  return a;
+}
+function girviPilotPay(a, gid, amount, type){
+  var vals = { 'pay-amount':String(amount), 'pay-mode':'Cash', 'pay-date':new Date().toISOString().slice(0,10), 'pay-ref':'', 'pay-type':type };
+  var _get = a.document.getElementById;
+  a.document.getElementById = function(id){ return vals.hasOwnProperty(id) ? { value:vals[id] } : _get(id); };
+  a.submitGirviPayment(gid);
+  a.document.getElementById = _get;
+}
+test('G2: a renewal moves no cash. Only extra money handed over at renewal reaches the Day Book as cash out', function(){
+  [0, 5000].forEach(function(extra){
+    var a = girviPilotApp('owner');
+    var day = function(n){ return new Date(Date.now() - n*86400000).toISOString().slice(0,10); };
+    a.S.girvi = [{ id:'g1', grvNo:'GRV-0001', status:'active', principal:50000, interestRate:2, rateType:'monthly', compound:false, duration:3,
+      disburseMode:'Cash', startDate:day(90), ledger:[], payments:[] }];
+    var owed = Math.round(a.girviOutstanding(a.S.girvi[0]));
+    a.getNextCounter = function(n, cb){ cb(null, 900); };
+    a.openGirviRenewalModal('g1');
+    var _get = a.document.getElementById;
+    a.document.getElementById = function(id){
+      if(id === 'grn-principal') return { value:String(owed + extra) };
+      if(id === 'grn-rate') return { value:'2' }; if(id === 'grn-duration') return { value:'3' }; if(id === 'grn-ratetype') return { value:'monthly' };
+      return _get(id);
+    };
+    a.confirmGirviRenewal();
+    var today = a.dbDayKey(new Date());
+    var outs = a.dbAutoLines(today).filter(function(l){ return l.src === 'girvi' && l.cat === 'girvi-disbursement' && l.srcId === a.S.girvi[1].id; });
+    if(extra === 0) assert(outs.length === 0, 'renewal with no extra cash must post no disbursement line, got ' + JSON.stringify(outs));
+    else assert(outs.length === 1 && outs[0].dir === 'out' && !outs[0].nonCash && outs[0].amount === extra, 'only the extra ' + extra + ' is cash out, got ' + JSON.stringify(outs));
+  });
+});
+test('G3: financier interest stops on the day the loan closed', function(){
+  var day = function(n){ return new Date(Date.now() - n*86400000).toISOString().slice(0,10); };
+  var g = { id:'g1', principal:100000, interestRate:2, rateType:'monthly', startDate:day(400), status:'closed',
+    closedAt:new Date(Date.now() - 300*86400000).toISOString(), payments:[], financerName:'F', financerRate:1, financerRateType:'monthly' };
+  var owed = app.girviFinancerInterestAccrued(g);
+  assert(Math.abs(owed - 3333) <= 2, 'closed after 100 days at 1% a month must owe about 3333, got ' + owed);
+  var open = app.girviFinancerInterestAccrued(Object.assign({}, g, { status:'active', closedAt:null }));
+  assert(open > 13000, 'an open loan keeps accruing, got ' + open);
+});
+test('G1: Full Redemption for less than is owed is refused for a manager and needs a recorded write-off from the owner', function(){
+  var day = function(n){ return new Date(Date.now() - n*86400000).toISOString().slice(0,10); };
+  function loan(){ return [{ id:'g1', grvNo:'GRV-0001', status:'active', principal:100000, interestRate:2, rateType:'monthly', compound:false, duration:6,
+    startDate:day(60), ledger:[], payments:[] }]; }
+  var m = girviPilotApp('manager'); m.S.girvi = loan();
+  girviPilotPay(m, 'g1', 1000, 'full');
+  assert(m.S.girvi[0].status === 'active' && m.S.girvi[0].payments.length === 0, 'manager short Full must change nothing, status ' + m.S.girvi[0].status + ', payments ' + m.S.girvi[0].payments.length);
+  var o = girviPilotApp('owner'); o.S.girvi = loan();
+  girviPilotPay(o, 'g1', 1000, 'full');
+  var g = o.S.girvi[0], w = g.payments.filter(function(p){ return p.type === 'waiver'; });
+  assert(g.status === 'closed' && w.length === 1, 'owner write-off closes the loan with one waiver record, status ' + g.status + ', waivers ' + w.length);
+  assert(Math.abs(w[0].amount - 103000) < 5, 'the waiver is the exact shortfall (about 103000), got ' + w[0].amount);
+  assert(o.girviOutstanding(g) <= 0.5, 'after the write-off nothing is owed, got ' + o.girviOutstanding(g));
+  assert(/written off/i.test(g.ledger.map(function(l){ return l.note; }).join(' ')), 'the ledger must say it was a write-off');
+  var full = girviPilotApp('owner'); full.S.girvi = loan();
+  var owedNow = Math.ceil(full.girviOutstanding(full.S.girvi[0]));
+  girviPilotPay(full, 'g1', owedNow, 'full');
+  assert(full.S.girvi[0].status === 'closed' && full.S.girvi[0].payments.filter(function(p){ return p.type === 'waiver'; }).length === 0, 'paying in full closes with no waiver');
+});
+test('G1: a write-off is forgiven money, never booked as interest income', function(){
+  var day = function(n){ return new Date(Date.now() - n*86400000).toISOString().slice(0,10); };
+  var o = girviPilotApp('owner');
+  o.S.girvi = [{ id:'g1', grvNo:'GRV-0001', status:'active', principal:100000, interestRate:2, rateType:'monthly', compound:false, duration:6, startDate:day(60), ledger:[], payments:[] }];
+  girviPilotPay(o, 'g1', 1000, 'full');
+  var cash = o.S.girvi[0].payments.filter(function(p){ return p.type === 'full'; })[0].amount;
+  var t = o.calcAllTimeProfit();
+  assert(Math.abs(t.profit - cash) < 1, 'profit must be only the 1000 actually received, not the waived interest, got ' + t.profit);
+});
+
 // ── Pilot fixes SB-01 / SB-03 (3 Dec 2026): refund cap and delete after return ──
 console.log('\nSB-01 / SB-03 — refund cap, balance after refund, delete after a return:');
 

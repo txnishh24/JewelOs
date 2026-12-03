@@ -1865,12 +1865,17 @@ function girviFinancerDailyRate(g){
   if(g.financerRateType === 'yearly') return r / 100 / 365;
   return r / 100 / 30; // default monthly, matching the customer-side default
 }
+// Days the financier is charging for: start to the close date when the loan is
+// closed, start to today while open. Every close path writes g.closedAt;
+// g.closedDate is only read as a fallback for old data (audit G3).
+function girviFinancerDays(g){
+  var end = (g.status==='closed') ? (g.closedAt || g.closedDate) : null;
+  return end ? girviDaysSince(g.startDate, end) : girviDaysSince(g.startDate);
+}
 function girviFinancerInterestAccrued(g){
   if(!girviHasFinancer(g)) return 0;
   var principal = parseFloat(g.principal) || 0;
-  var days = (g.status==='closed' && g.closedDate)
-    ? girviDaysSince(g.startDate, g.closedDate)
-    : girviDaysSince(g.startDate);
+  var days = girviFinancerDays(g);
   return Math.round(principal * girviFinancerDailyRate(g) * days);
 }
 // Owner's margin on this loan: what the customer owes in interest, minus
