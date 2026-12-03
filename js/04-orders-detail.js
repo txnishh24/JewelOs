@@ -103,7 +103,7 @@ function showOrderDetail(ordId){
         '</div>'+
         '<div style="display:flex;gap:6px;align-items:center;">'+
           '<span class="badge '+(isRev?'bg-red':txn.type==='advance'?'bg-gold':'bg-green')+'">'+escHtml(txn.type)+'</span>'+
-          (!isRev&&o.status!=='delivered'&&o.status!=='cancelled'?
+          (!isRev&&!ordPaymentReversed(o,txn.txnId)&&o.status!=='delivered'&&o.status!=='cancelled'?
             '<button class="btn btn-xs btn-danger" onclick="reversePayment(\''+jsAttrEsc(ordId)+'\',\''+jsAttrEsc(txn.txnId)+'\')">Reverse</button>':'')+
         '</div>';
       ledgerList.appendChild(row);
@@ -173,7 +173,7 @@ function showOrderDetail(ordId){
     (function(sid){btn.onclick=function(ev){ev.stopPropagation();updateOrdStatus(o.id,sid);};})(en[0]);
     sb.appendChild(btn);
   });
-  body.appendChild(sbWrap);
+  if(!o.billedSaleId) body.appendChild(sbWrap); // billed order: status is final (audit P1-3)
 
   var ab=document.createElement('div'); ab.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-bottom:1rem;';
   var br=document.createElement('button'); br.className='btn btn-dark'; br.innerHTML=svgIcon('doc')+' Receipt';
@@ -227,7 +227,14 @@ function reversePayment(ordId, txnId){
   var o=S.orders.find(function(x){return x.id===ordId;});if(!o||!o.ledger)return;
   if(_orderLocked(ordId)){ toast('Please wait — a save is already in progress'); return; }
   var txn=o.ledger.find(function(t){return t.txnId===txnId;});if(!txn)return;
+  // Orders audit P1-1/P1-3: a payment can be reversed once only, a reversal
+  // row is never itself reversed, and a billed/closed order is frozen (the
+  // bill already deducts this advance as prevAdvance).
+  if(txn.type==='reversal'){ toast('A reversal cannot be reversed'); return; }
+  if(ordPaymentReversed(o,txnId)){ toast('Already reversed'); return; }
+  if(o.billedSaleId||o.status==='delivered'||o.status==='cancelled'){ toast('This order is closed \u2014 payments cannot be changed'); return; }
   safeConfirm('Reverse payment?','Reverse payment of '+fmt(txn.amount)+'? This will be recorded as a reversal (not deleted).',function(){
+    if(ordPaymentReversed(o,txnId)){ toast('Already reversed'); return; }
     var _snap=_orderSnapshot(ordId);
     _orderLock(ordId);
     o.ledger.push({txnId:(typeof crypto.randomUUID==='function')?crypto.randomUUID():'TXN-'+Date.now(),type:'reversal',amount:txn.amount,mode:txn.mode,ref:'Reversal of '+txnId,note:'Reversed',date:new Date().toISOString(),reversedTxn:txnId});
@@ -251,6 +258,9 @@ function updateOrdStatus(ordId, newStatus){
   // (console, a stale cached button from an older build) — ordStatusOf()
   // guards every lookup below so an unrecognized newStatus can't throw.
   var ns=ordStatusOf(newStatus);
+  // Orders audit P1-3 (minimal): a billed order is final. Moving it back
+  // would reopen Reverse/Add Payment while the bill still deducts the advance.
+  if(o.billedSaleId&&newStatus!==o.status){ toast('This order is already billed \u2014 status cannot be changed'); return; }
   var _snap=_orderSnapshot(ordId);
   _orderLock(ordId);
   o.status=newStatus;
@@ -688,6 +698,10 @@ function convertToSale(ordId){
 // this way; orders were the odd one out. Reachable only now — the Reverse
 // button itself never worked, because the order id was spliced into its
 // onclick unquoted.
+// True when this ledger payment already has a reversal row pointing at it.
+function ordPaymentReversed(ord,txnId){
+  return !!(ord&&ord.ledger&&ord.ledger.some(function(t){return t.type==='reversal'&&t.reversedTxn===txnId;}));
+}
 function ordAdvance(ord){return (ord.ledger&&ord.ledger.length)?ord.ledger.reduce(function(s,t){return s+(t.type==='reversal'?-t.amount:t.amount);},0):(ord.advance||0);}
 
 function generateOrderReceipt(ordId){

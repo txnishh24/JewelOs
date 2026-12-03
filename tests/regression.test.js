@@ -9010,6 +9010,67 @@ test('R34 D: Category table: a category whose sales are all cost-missing has pro
 });
 
 
+// ── Order advance double reversal (Orders audit P1-1, P1-3) ──────────────
+function _ordRevApp(order){
+  var a = loadApp(); a.SAAS.user = { id:'u1', name:'o', role:'owner' }; a.SAAS.shop = { id:'s1', name:'T' };
+  var saves = 0, said = [];
+  a.saveToCloud = function(cb){ saves++; cb && cb(null); };
+  a.toast = function(m){ said.push(String(m)); };
+  a.safeConfirm = function(t, m, ok){ ok(); };
+  a.renderOrders = function(){}; a.showOrderDetail = function(){}; a.saveCache = function(){};
+  a.S.orders = [order];
+  return { a:a, saves:function(){ return saves; }, said:said, o:order };
+}
+function _ordWithAdvance(extra){
+  var o = { id:'o1', ordNo:'ORD-1', customer:'Asha', quote:100000, status:'new', advance:30000,
+    ledger:[{ txnId:'t1', type:'advance', amount:30000, mode:'Cash', date:new Date().toISOString() }], statusHistory:[] };
+  for(var k in (extra||{})) o[k] = extra[k];
+  return o;
+}
+
+test('Orders P1-1: reversing the same advance twice is refused, balance stays 0, one reversal row', function(){
+  var t = _ordRevApp(_ordWithAdvance());
+  t.a.reversePayment('o1', 't1');
+  assert(t.a.ordAdvance(t.o) === 0 && t.o.ledger.length === 2, 'first reversal works: ' + JSON.stringify(t.o.ledger));
+  var savesAfterFirst = t.saves();
+  t.a.reversePayment('o1', 't1');
+  assert(t.o.ledger.length === 2, 'second reversal must add no row, ledger has ' + t.o.ledger.length);
+  assert(t.a.ordAdvance(t.o) === 0, 'advance must not go negative: ' + t.a.ordAdvance(t.o));
+  assert(t.saves() === savesAfterFirst, 'refused reversal must not save');
+  assert(t.said.some(function(m){ return /already reversed/i.test(m); }), 'owner told why: ' + t.said.join('|'));
+});
+
+test('Orders P1-1: a reversal row itself cannot be reversed', function(){
+  var t = _ordRevApp(_ordWithAdvance());
+  t.a.reversePayment('o1', 't1');
+  var rev = t.o.ledger[1];
+  t.a.reversePayment('o1', rev.txnId);
+  assert(t.o.ledger.length === 2 && t.a.ordAdvance(t.o) === 0, 'reversal-of-reversal refused: ' + JSON.stringify(t.o.ledger));
+});
+
+test('Orders P1-1: Day Book posts the cash-out only once for one reversal', function(){
+  var t = _ordRevApp(_ordWithAdvance());
+  t.a.reversePayment('o1', 't1'); t.a.reversePayment('o1', 't1');
+  var outs = t.o.ledger.filter(function(x){ return x.type === 'reversal'; });
+  assert(outs.length === 1 && outs[0].reversedTxn === 't1', 'exactly one reversal row: ' + JSON.stringify(outs));
+});
+
+test('Orders P1-3: a billed order cannot be reversed or moved back to Ready', function(){
+  var t = _ordRevApp(_ordWithAdvance({ status:'delivered', billedSaleId:'sale1' }));
+  var n = t.o.ledger.length, h = t.o.statusHistory.length, sv = t.saves();
+  t.a.reversePayment('o1', 't1');
+  t.a.updateOrdStatus('o1', 'ready');
+  assert(t.o.status === 'delivered', 'status must stay delivered, got ' + t.o.status);
+  assert(t.o.ledger.length === n && t.o.statusHistory.length === h && t.saves() === sv, 'nothing written, nothing saved');
+});
+
+test('Orders P1-3: an unbilled open order can still change status normally', function(){
+  var t = _ordRevApp(_ordWithAdvance());
+  t.a.updateOrdStatus('o1', 'progress');
+  assert(t.o.status === 'progress' && t.saves() === 1, 'normal move works: ' + t.o.status);
+});
+
+
 Promise.all(asyncTests).then(function(){
   console.log('\n' + '='.repeat(50));
   console.log(passed + ' passed, ' + failed + ' failed');
