@@ -81,6 +81,16 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-03 (Lane 2 package P4 entry; number may clash after merges) - Claude Code (cloud session) - P4 (audit fix 18): finished karigar job -> "Add to stock" with its cost. Branch `claude/project-thread-sga1l4`, draft PR, not merged, not deployed.
+- What: on a CLOSED job the owner sees "Add to stock". It opens a sheet listing the finished pieces and one cost field (pre-filled: fine gold in the pieces + karigar's share + approved loss at today's 24K rate, plus the job's labour; owner can change it). Save creates one Stock row per physical piece (qty 1, never a multi-piece row), cost per gram = total cost / total gross weight, SKU `KJ-000N-1`, `-2`... (skips taken SKUs), a stock-movement line per piece, an audit line. Job is marked (`stockedAt`, `stockProducts`, `stockCostPaise`): second add is refused and Reopen is refused while pieces are in Stock.
+- Failed save: products, movements, counter, job marks and audit line are all put back (tested).
+- Only `js/11-karigar.js` changed (+ new `tests/pkg-karigar-stock.test.js`). No migration, no new module, no deploy, karigar ledger flag untouched (adding stock does not touch the ledger).
+- Tests (cloud, TZ=Asia/Kolkata): regression 618/0, karigar-v2 344/0, karigar-ledger-client 91/0, pkg-data-keys 7/0, new pkg-karigar-stock 11/0, backup-check and roundtrip pass, node --check clean on all js. Check scripts (scope, handlers, ids, css, loadorder, unquoted-args 30 sites same as before, unescaped-ids none) run with acorn installed in scratch.
+- NOT verified: `npm run test:e2e` (cloud cannot; not required for this change by the rules but not run); 360px/390px screenshots of the new sheet (reuses the existing karigar form sheet, no new CSS); a real click-through on a phone; edge-functions and sql-* tests not run in the cloud. Silver rate (`S.rates.sil`) is used as-is for silver jobs: owner should check the suggested cost.
+- Limits by design: owner only (cost is an owner-only figure). Adding only the pieces of a job once; a reopened-and-changed job cannot be stocked twice. Order-linked jobs can still be stocked: the owner must not also deliver that piece through the order, or it is counted twice.
+- → FOR COWORK: nothing to do until Tanish merges; then in the e2e wave-1 run nothing extra is needed for P4.
+- → FOR TANISH: merge the PR when happy. After merge, on a test shop: close a small job, tap "Add to stock", check the pieces and cost in Stock.
+
 ### 2026-12-03 (Lane 2 package P0 entry; number may clash after merges) - Claude Code (cloud session) - P0 data keys: `S.voidedSales` and `S.advanceReceipts` registered once. Branch `claude/project-thread-p5q16a`, draft PR, NOT merged, NOT deployed
 
 - **What:** two new empty shop lists added to every place shop data travels: cloud load and save (`js/01`), device cache save, load and normalise (`js/04`), backup export and restore (`js/05`), plus `checks/roundtrip.js`. Nothing reads or writes them yet; later packages (P5 void, P6 advance) only fill them, so they never touch these lists again.

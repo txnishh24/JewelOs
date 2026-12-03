@@ -985,6 +985,74 @@ function kgCloseJobNow(jobId, done, opts){
     kgUndoAudit(auditId);
   }, function(err){ done(err, job, false); });
 }
+// ── ADD TO STOCK (audit fix 18) ──────────────────────────────────────────
+// A closed job's finished pieces become Stock items, each with a cost, so profit on the sold piece is real.
+// One Stock row per physical piece (qty 1), never one row with qty > 1. Owner only: the cost is an owner-only figure.
+var KG_STOCK_MAX_PIECES = 200;
+var KG_STOCK_KEYS = ['stockedAt', 'stockedBy', 'stockProducts', 'stockCostPaise'];
+function kgStockPurity(metal, permille){
+  if(metal === 'silver') return permille >= 990 ? '999 Pure' : (permille >= 900 ? '925 Sterling' : '800');
+  return permille >= 990 ? '24K' : (permille >= 880 ? '22K' : (permille >= 700 ? '18K' : '14K'));
+}
+// total split in n whole parts that add back to total exactly (the last piece takes the leftover mg)
+function kgSplitMg(total, i, n){ var base = Math.floor(total / n); return i === n - 1 ? total - base * (n - 1) : base; }
+// What this job would put in Stock, and a suggested cost. Nothing is saved.
+function kgStockPlan(job){
+  var led = S.kgLedger || [], idx = kgIndex(led), b = kgJobBalance(job, led), metal = kgMetalOf(job), pieces = [], fine = 0, grossTotal = 0;
+  led.forEach(function(e){
+    if(e.jobId !== job.id || e.type !== 'RECEIPT' || idx.reversed[e.id]) return;
+    var n = Math.max(1, parseInt(e.qty, 10) || 1), pts = e.grossMg != null;
+    var gross = pts ? e.grossMg : e.mg, net = e.mg, stone = pts ? (e.stoneMg || 0) : 0;
+    var pm = e.permille != null ? e.permille : Math.round((e.pu || 0) / 10);
+    for(var i = 0; i < n; i++){
+      var g = kgSplitMg(gross, i, n);
+      pieces.push({receiptId:e.id, desc:String(e.pieceDesc || 'Piece'), grossMg:g, netMg:kgSplitMg(net, i, n), stoneMg:kgSplitMg(stone, i, n), purity:kgStockPurity(metal, pm), tag:e.tag || ''});
+      grossTotal += g;
+    }
+    fine += e.fineMg;
+  });
+  // metal that went into the pieces: fine gold credited on receipts + the karigar's share + approved loss
+  var metalFine = fine + b.earnedFine + b.approvedLoss;
+  var rate = metal === 'silver' ? getRate('silver', '999') : getRate('gold', '24K');
+  var metalPaise = Math.round(metalFine / 1000 * rate * 100), labourPaise = (job.earnings && job.earnings.labourPaise) || 0;
+  return {pieces:pieces, grossMg:grossTotal, metal:metal, metalFineMg:metalFine, rate:rate, metalPaise:metalPaise, labourPaise:labourPaise, suggestedPaise:metalPaise + labourPaise};
+}
+function kgStockAdd(jobId, costPaise, done){
+  var job = kgFindJob(jobId), u = kgUser(), made = [], prevNext = S.nextId, auditId = null, jobSnap = null;
+  kgTxn('job:' + jobId, function(){
+    if(!job) return 'Job not found';
+    if(u.role !== 'owner') return 'Only the owner can add a job to stock';
+    if(job.status !== 'closed') return 'Close the job first';
+    if(job.stockedAt) return 'This job is already in stock';
+    var plan = kgStockPlan(job);
+    if(!plan.pieces.length) return 'No finished pieces were received on this job';
+    if(plan.pieces.length > KG_STOCK_MAX_PIECES) return 'Too many pieces for one go (at most ' + KG_STOCK_MAX_PIECES + ')';
+    if(typeof costPaise !== 'number' || !isFinite(costPaise) || costPaise < 0 || Math.floor(costPaise) !== costPaise || costPaise > 100000000000) return 'Cost is not valid';
+    var k = findKarigar(job.karigarId), perG = plan.grossMg > 0 ? Math.round(costPaise * 1000 / plan.grossMg) / 100 : 0, now = new Date().toISOString(), n = 0;
+    if(!(S.nextId > 0)) S.nextId = 1;
+    S.products = S.products || [];
+    jobSnap = kgSnapKeys(job, KG_STOCK_KEYS);
+    plan.pieces.forEach(function(pc){
+      var sku; do { n++; sku = job.jobNo + '-' + n; } while(productSkuIsDuplicate(sku, null));
+      var pid = kgNewId(), w = pc.grossMg / 1000, nw = pc.netMg / 1000;
+      S.products.push({id:pid, _seq:S.nextId++, name:pc.desc, cat:'Other', metal:plan.metal, purity:pc.purity, huid:'', sku:sku,
+        weight:w, netWeight:nw, costRate:perG, mcRate:0, stoneWt:pc.stoneMg / 1000, wastagePct:0, hallmarkCentre:'',
+        unitWeight:w, unitNetWeight:nw, making:0, diamond:0, qty:1, alert:1, _origQty:1, photo:'',
+        notes:'Made by ' + (k ? k.name : 'karigar') + ', job ' + job.jobNo, status:'available', createdAt:now, fromKarigarJobId:job.id});
+      logStockMovement(pid, 'opening_stock', {newStatus:'available', qtyChange:1, relatedId:job.id, relatedRef:job.jobNo, reason:'Finished piece from karigar job ' + job.jobNo});
+      made.push(pid);
+    });
+    job.stockedAt = now; job.stockedBy = u.name; job.stockProducts = made.slice(); job.stockCostPaise = costPaise;
+    auditId = kgAudit('kg_job_stock', 'kgJob', jobId, job.jobNo + ' ' + made.length + ' pieces');
+    return '';
+  }, function(){
+    S.products = (S.products || []).filter(function(p){ return made.indexOf(p.id) === -1; });
+    S.stockMovements = (S.stockMovements || []).filter(function(m){ return made.indexOf(m.productId) === -1; });
+    S.nextId = prevNext;
+    if(jobSnap) kgRestoreKeys(job, jobSnap);
+    kgUndoAudit(auditId);
+  }, function(err){ done(err, job); });
+}
 // What reopening would do to his rupee account: the job's labour is reversed; if he was already paid it, he will owe the shop that much.
 function kgLiveLabourRows(job){
   var gone = {}, rows = [];
@@ -1021,6 +1089,7 @@ function kgReopenJob(jobId, done, opts){
     if(!job) return 'Job not found';
     if(u.role !== 'owner') return 'Only the owner can reopen a job';
     if(job.status !== 'closed') return 'Job is not closed';
+    if(job.stockedAt) return 'This job\'s pieces are already in Stock, so it cannot be reopened';
     var ri = kgReopenInfo(jobId);
     if(ri.needsConfirm && !(opts && opts.confirmed === true)) return ri.why + '. Reopening reverses the labour and he will owe the shop ' + kgFmtRs(ri.owesShopPaise) + '. Confirm to go on.';
     oldEarnings = job.earnings || null;
@@ -2130,8 +2199,9 @@ function kg2JobHtml(job){
       kg2Btn('Close job', 'kg2Close(' + kg2Q(job.id) + ')') +
       (u.role === 'owner' && b.issuedFine === 0 ? kg2Btn('Cancel job', 'kg2Cancel(' + kg2Q(job.id) + ')') : '') + '</div>';
   } else if(job.status === 'closed' && u.role === 'owner'){
-    html += '<div class="kg2-row">' + kg2Btn('Reopen job', 'kg2Reopen(' + kg2Q(job.id) + ')') + '</div>';
+    html += '<div class="kg2-row">' + (job.stockedAt ? '' : kg2Btn('Add to stock', 'kg2AddStock(' + kg2Q(job.id) + ')', 'btn-gold') + kg2Btn('Reopen job', 'kg2Reopen(' + kg2Q(job.id) + ')')) + '</div>';
   }
+  if(job.stockedAt) html += '<div class="kg2-note">In Stock since ' + escHtml(kgDay(job.stockedAt.slice(0, 10))) + ': ' + (job.stockProducts || []).length + ' piece' + ((job.stockProducts || []).length === 1 ? '' : 's') + ' (' + escHtml(job.jobNo) + '-1 onwards).</div>';
   html += kg2JobStagesHtml(job) + kg2JobLinesHtml(job);
   html += '<div class="kg2-sec">Entries</div>';
   var rows = led.filter(function(e){ return e.jobId === job.id; });
@@ -2550,6 +2620,28 @@ function kg2Close(jobId){
     return;
   }
   go();
+}
+function kg2AddStock(jobId){
+  var job = kgFindJob(jobId);
+  if(!job || !kgIsOwner()){ toast('Only the owner can add a job to stock'); return; }
+  var plan = kgStockPlan(job);
+  if(!plan.pieces.length){ toast('No finished pieces were received on this job'); return; }
+  var list = plan.pieces.slice(0, 8).map(function(p){ return escHtml(p.desc) + ' ' + escHtml(kgFmtG(p.grossMg)) + ' ' + escHtml(p.purity); }).join('<br>') + (plan.pieces.length > 8 ? '<br>and ' + (plan.pieces.length - 8) + ' more' : '');
+  var how = plan.rate > 0 ? 'Suggested: metal ' + kgFmtG(plan.metalFineMg) + ' fine at today\'s rate ' + kgRs2(plan.rate) + '/g' + (plan.labourPaise ? ' plus labour ' + kgFmtRs(plan.labourPaise) : '') + '. Change it if you know better.' : 'Today\'s rate is not set, so the metal is not priced. Type the total cost yourself.';
+  kgForm({title:'Add to stock', submitLabel:'Add to stock', doneToast:'✓ Added to stock',
+    fields:[
+      {id:'pieces', type:'note', html:'<b>' + plan.pieces.length + ' piece' + (plan.pieces.length === 1 ? '' : 's') + ', ' + escHtml(kgFmtG(plan.grossMg)) + ' gross</b><br>' + list},
+      {id:'cost', label:'Total cost of all these pieces (rupees)', mode:'decimal', value:(plan.suggestedPaise > 0 ? String(plan.suggestedPaise / 100) : ''), hint:how}],
+    preview:function(v){
+      var p = kgParsePaise(v.cost);
+      if(p === null || plan.grossMg <= 0) return 'Enter the total cost in rupees.';
+      return 'Cost per gram on each piece: <b>' + escHtml(kgRs2(Math.round(p * 1000 / plan.grossMg) / 100)) + '</b>. Each piece becomes its own Stock item.';
+    },
+    onSubmit:function(v, fin){
+      var p = kgParsePaise(v.cost);
+      if(p === null) return kg2Err('Cost is not valid (rupees, at most 2 decimals)', fin);
+      kgStockAdd(jobId, p, function(err){ fin(err); if(!err) renderKgV2(); });
+    }});
 }
 function kg2Reopen(jobId){
   if(!kgIsOwner()){ toast('Only the owner can reopen a job'); return; }
@@ -3217,8 +3309,9 @@ function kg3JobHtml(job){
         (carried > 0 ? kg2Btn('Use carried balance', 'kg3UseCarry(' + kg2Q(job.id) + ')') : '') + '</div>';
     }
   } else if(job.status === 'closed' && u.role === 'owner'){
-    html += '<div class="kg2-row">' + kg2Btn('Reopen job', 'kg2Reopen(' + kg2Q(job.id) + ')') + '</div>';
+    html += '<div class="kg2-row">' + (job.stockedAt ? '' : kg2Btn('Add to stock', 'kg2AddStock(' + kg2Q(job.id) + ')', 'btn-gold') + kg2Btn('Reopen job', 'kg2Reopen(' + kg2Q(job.id) + ')')) + '</div>';
   }
+  if(job.stockedAt) html += '<div class="kg2-note">In Stock since ' + escHtml(kgDay(job.stockedAt.slice(0, 10))) + ': ' + (job.stockProducts || []).length + ' piece' + ((job.stockProducts || []).length === 1 ? '' : 's') + ' (' + escHtml(job.jobNo) + '-1 onwards).</div>';
   var stages = job.stages || [];
   if(stages.length){
     html += '<div class="kg2-sec">Stages</div>';
