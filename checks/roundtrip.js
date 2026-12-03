@@ -43,6 +43,8 @@ const before = {
     ]
   },
   stockMovements: [{ productId: 1, type: 'purchase' }],
+  voidedSales: [{ id: 9, invNo: 'INV-009', voidedOn: '2026-12-01', reason: 'wrong customer' }],
+  advanceReceipts: [{ id: 'ar1', amount: 5000, orderId: 1 }],
   activityLog: [{ t: 'login' }],
   auditLog: [{ t: 'update' }],
   purchaseAuditLog: [{ t: 'bill' }],

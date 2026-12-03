@@ -167,6 +167,10 @@ function loadFromCloud(callback, skipPush, opts){
     if(Array.isArray(record.waRules))        S.waRules        = record.waRules;
     if(Array.isArray(record.stockMovements)) S.stockMovements = record.stockMovements;
     if(Array.isArray(record.voidedInvNos))   S.voidedInvNos   = record.voidedInvNos;
+    // P0: new lists for the next fixes (void-instead-of-delete, advance ledger). Empty and unused
+    // until those fixes land. A blob without the key keeps this device's list.
+    if(Array.isArray(record.voidedSales))     S.voidedSales     = record.voidedSales;
+    if(Array.isArray(record.advanceReceipts)) S.advanceReceipts = record.advanceReceipts;
     if(record.purchaseCfg && typeof record.purchaseCfg === 'object') S.purchaseCfg = Object.assign({}, S.purchaseCfg, record.purchaseCfg);
     if(record.girviCfg && typeof record.girviCfg === 'object') S.girviCfg = Object.assign({}, S.girviCfg, record.girviCfg);
     if(record.dayBook && typeof record.dayBook === 'object') S.dayBook = record.dayBook;
@@ -351,6 +355,9 @@ function saveToCloud(callback){
     stockMovements: S.stockMovements || [],
     // Invoice numbers of deleted bills: never issued or accepted again (GST).
     voidedInvNos: S.voidedInvNos || [],
+    // P0: cancelled bills kept whole (void-instead-of-delete) and real advance receipts.
+    voidedSales:     S.voidedSales     || [],
+    advanceReceipts: S.advanceReceipts || [],
     purchaseCfg: S.purchaseCfg || {},
     girviCfg:    S.girviCfg    || {},
     dayBook:     S.dayBook     || null,

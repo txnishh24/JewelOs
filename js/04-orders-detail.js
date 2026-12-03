@@ -815,7 +815,7 @@ function saveCache(){
       kgJobs:S.kgJobs||[],kgLedger:S.kgLedger||[],kgSalary:S.kgSalary||[],kgPurities:S.kgPurities||[],kgAgreements:S.kgAgreements||[],kgRoutes:S.kgRoutes||[],kgParked:S.kgParked||[],nextKgJobNo:S.nextKgJobNo||1,
       auditLog:S.auditLog||[],activityLog:S.activityLog||[],waRules:S.waRules||[],dayBook:S.dayBook||null,
       stockMovements:S.stockMovements||[], // F2: was never cached, so stock history vanished on every reopen
-      voidedInvNos:S.voidedInvNos||[],
+      voidedInvNos:S.voidedInvNos||[],voidedSales:S.voidedSales||[],advanceReceipts:S.advanceReceipts||[],
       nextId:S.nextId||1,nextSaleId:S.nextSaleId||1,nextInvNo:S.nextInvNo||1,nextOrdId:S.nextOrdId||1,nextGirviId:S.nextGirviId||1,
       nextPurchaseId:S.nextPurchaseId||1,nextPurchaseBillNo:S.nextPurchaseBillNo||1
     }));
@@ -959,6 +959,8 @@ function normaliseData(){
   if(!Array.isArray(S.waRules)) S.waRules = [];
   if(!Array.isArray(S.stockMovements)) S.stockMovements = []; // F2
   if(!Array.isArray(S.voidedInvNos)) S.voidedInvNos = [];
+  if(!Array.isArray(S.voidedSales)) S.voidedSales = [];         // P0
+  if(!Array.isArray(S.advanceReceipts)) S.advanceReceipts = []; // P0
   if(!S.purchaseCfg) S.purchaseCfg = {gst:true, goldRate:false, stone:false, hallmark:false, credit:false, timeline:false};
   (S.purchases||[]).forEach(function(p){
     if(!p.id) p.id = (typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
@@ -1048,6 +1050,8 @@ function loadCache(){
     if(Array.isArray(r.waRules)) S.waRules=r.waRules;
     if(Array.isArray(r.stockMovements)) S.stockMovements=r.stockMovements; // F2
     if(Array.isArray(r.voidedInvNos)) S.voidedInvNos=r.voidedInvNos;
+    if(Array.isArray(r.voidedSales)) S.voidedSales=r.voidedSales;                 // P0
+    if(Array.isArray(r.advanceReceipts)) S.advanceReceipts=r.advanceReceipts;     // P0
     if(r.purchaseCfg && typeof r.purchaseCfg==='object') S.purchaseCfg=Object.assign({}, S.purchaseCfg, r.purchaseCfg);
     if(r.girviCfg && typeof r.girviCfg==='object') S.girviCfg=Object.assign({}, S.girviCfg, r.girviCfg);
     if(r.dayBook && typeof r.dayBook==='object') S.dayBook=r.dayBook;
