@@ -2979,7 +2979,7 @@ function calcMonthProfit(year, month){
     var annotatedPayments = girviLedgerState(g).payments;
     annotatedPayments.forEach(function(p){
       var pd = new Date(p.date||p.ts);
-      if(pd >= monthStart && pd <= monthEnd){
+      if(pd >= monthStart && pd <= monthEnd && p.type !== 'waiver'){ // a waiver is forgiven money, not interest earned (audit G1)
         totalRevenue += p.interestPortion;
         totalProfit  += p.interestPortion; // interest is pure profit — no cost
       }
@@ -3012,6 +3012,7 @@ function calcAllTimeProfit(){
   // that has interest in it (batch28 device pass, 23 Sep 2026 HANDOFF entry).
   (S.girvi||[]).forEach(function(g){
     girviLedgerState(g).payments.forEach(function(p){
+      if(p.type === 'waiver') return; // forgiven money, not interest earned (audit G1)
       totalRevenue += p.interestPortion;
       totalProfit  += p.interestPortion; // interest is pure profit -- no cost
     });

@@ -81,6 +81,22 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-03 (two-hundred-and-fifty-fifth entry, number may clash after merges) - Claude Code (cloud session) - Girvi pilot fixes G1, G2, G3. Branch `claude/project-thread-w9cgzk`, draft PR, NOT merged, NOT deployed
+
+Source: `audit-report/modules/GIRVI-REVIEW.md` (PR #19) and `audit-report/FINAL-INTEGRATION-AUDIT.md` (PR #25), pilot fixes 1, 4, 5. A failing test was written for each bug first, then the fix.
+
+- **G2 renewal phantom cash (`js/08` `confirmGirviRenewal`, `js/10` C1):** the new loan now stores `renewalCashOut` = new principal minus what was owed. The Day Book posts only that extra cash (if any, and if the loan's mode is cash), not the whole principal. Loans renewed before this change have no such field, so their old Day Book line is left as it was (changing it could disturb already-closed days).
+- **G1 Full Redemption short-pay (`js/07` `submitGirviPayment`):** when type is Full and the amount leaves more than Rs 1 owed: staff and manager are refused with a message; the owner gets a "Write off Rs X?" confirm, and on yes a `waiver` payment for the exact shortfall is saved with a ledger line naming who approved. Paying the full amount behaves as before.
+- **G1 side effect (`js/01` `calcMonthProfit`, `calcAllTimeProfit`):** a waiver is no longer counted as interest earned. Before, any waiver was booked as profit.
+- **G3 financier interest (`js/04` new `girviFinancerDays`, used by `girviFinancerInterestAccrued` and `js/07` financier profile):** reads `closedAt` (the field every close path writes), with `closedDate` as fallback.
+- **Tests:** 4 new in `tests/regression.test.js` ("Girvi pilot fixes"). Each failed before the fix. All pass now.
+- **Checks (TZ=Asia/Kolkata):** syntax ok on all js; regression 590/0 (was 586); karigar-v2 344/0; karigar-ledger-client 91/0; edge-functions 94/0 (needed sucrase); `checks/` scripts run (scope, handlers, ids, css, loadorder need `acorn`, installed outside the repo); backup-check and roundtrip pass.
+- **Not verified:** `npm run test:e2e` (cloud cannot reach the backend); a real phone or 360/390px look (only change on screen is an existing confirm dialog and a toast, no new layout); sql tests (not run); `jewelos-bug-pattern-reviewer` was not run as a separate agent.
+- **Not fixed, still open:** G4 late penalty not booked, G5 renewal hides interest income, G6-G8 role checks, G11 closed-loan customer interest keeps growing on screen, renewal `startDate` UTC day (DB-2), Reports "girvi lent" still counts renewal principal (`calcCashFlow`). If the renewal principal is below what was owed, the cash the customer pays is not recorded anywhere.
+
+→ FOR COWORK: nothing - FYI only.
+→ FOR TANISH: review the draft PR; say "merge" to merge. Deploy is separate; say "deploy" when you want it live. After deploy, run e2e from E:\jewelos.
+
 ### 2026-12-02 (two-hundred-and-fifty-fourth entry) - Claude Code (cloud session) - fixes for the 253rd entry's phone-check findings. Branch `claude/project-thread-s3frbm`, PR #7, NOT merged, NOT deployed
 
 - **Day Book amounts cut off (index.html):** the tile-figure scaling (`clamp(16px,5.4vw,28px)`) stopped at 380px, so 390px phones got 28px and 8-digit amounts spilled. Now applies up to 599px (two tiles per row). Checked locally: "₹1,23,45,678" fits at 360 and 390.

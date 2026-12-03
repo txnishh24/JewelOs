@@ -228,7 +228,13 @@ function dbAutoLines(dateKey){
     if(String(g.id||'').indexOf('demo-') === 0) return;   // R28: sample records never reach the Day Book
     // C1: loan disbursement. Only posted when disburseMode is present —
     // never defaulted to Cash, that would retro-post historical loans.
-    if(dbDayKey(g.startDate) === dateKey && g.principal > 0){
+    if(dbDayKey(g.startDate) === dateKey && g.principal > 0 && g.renewedFrom && g.renewalCashOut != null){
+      // Renewal (audit G2): the old loan was rolled into this one, so no cash moved
+      // except any extra handed over. Loans renewed before this field existed keep the old line.
+      if(g.renewalCashOut > 0 && g.disburseMode != null && dbIsCash(g.disburseMode)){
+        lines.push({dir:'out', amount:dbRound(g.renewalCashOut), cat:'girvi-disbursement', label:'Loan '+(g.grvNo||'')+' renewal, extra cash given', src:'girvi', srcId:g.id, ref:g.grvNo||''});
+      }
+    } else if(dbDayKey(g.startDate) === dateKey && g.principal > 0){
       if(g.disburseMode == null){
         lines.push({dir:null, unknown:true, amount:dbRound(g.principal), cat:'girvi-disbursement-unknown', label:'Loan '+(g.grvNo||'')+' disbursed, mode not recorded', src:'girvi', srcId:g.id, ref:g.grvNo||''});
       } else if(dbIsCash(g.disburseMode)){

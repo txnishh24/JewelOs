@@ -1002,6 +1002,7 @@ function confirmGirviRenewal(){
   var currentUser=(typeof SAAS!=='undefined'&&SAAS.user)?(SAAS.user.name||SAAS.user.email||'User'):'User';
   var _oldSnap = _girviSnapshot(g.id);
   _girviLock(g.id);
+  var _owedAtRenewal = girviOutstanding(g); // before the old loan closes; the new loan already contains this money
 
   // Close current
   g.status='closed'; g.closedAt=ts;
@@ -1031,6 +1032,9 @@ function confirmGirviRenewal(){
   newG.payments=[];
   newG.closedAt=null;
   newG.renewedFrom=g.grvNo;
+  // Audit G2: renewing moves no cash. Only money handed over on top of what was
+  // owed is cash out. The Day Book reads this instead of the whole principal.
+  newG.renewalCashOut=Math.max(0, Math.round(newPrincipal)-Math.round(_owedAtRenewal));
   newG.ledger=[{type:'created',note:'Renewal of '+g.grvNo+'. Principal: \u20b9'+Math.round(newPrincipal).toLocaleString('en-IN'),ts:ts,user:currentUser}];
 
   S.girvi.push(newG);

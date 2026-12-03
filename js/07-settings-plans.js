@@ -636,7 +636,7 @@ function openFinancierProfile(id){
   var s = finStats(f), loans = finLoans(f);
   var loanRows = loans.map(function(g){
     var ls = girviLedgerState(g), fin = girviFinancerInterestAccrued(g), earned = ls.totalInterestPaid + ls.interestAccrued;
-    var days = (g.status === 'closed' && g.closedDate) ? girviDaysSince(g.startDate, g.closedDate) : girviDaysSince(g.startDate);
+    var days = girviFinancerDays(g);
     var item = g.item ? ([g.item.type, g.item.purity, (parseFloat(g.item.weight) || 0) ? (g.item.weight + 'g') : ''].filter(function(x){ return x; }).join(' ')) : '';
     return '<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:12px;' + (g.status === 'closed' ? 'opacity:.65;' : '') + '">' +
       '<div style="display:flex;justify-content:space-between;gap:8px;"><b>' + escHtml(g.grvNo || '') + ' &bull; ' + escHtml(g.customer || '') + '</b><span>' + (g.status === 'closed' ? 'Closed' : 'Active') + '</span></div>' +
@@ -2133,7 +2133,7 @@ function submitGirviPayment(gid){
     else if(amount < outstanding) payType='partial';
   }
 
-  function doSubmit(){
+  function doSubmit(writeOff){
     var _snap = _girviSnapshot(gid);
     _girviLock(gid);
     var pid = (typeof crypto.randomUUID==='function')?crypto.randomUUID():Date.now().toString(36);
@@ -2144,6 +2144,12 @@ function submitGirviPayment(gid){
     g.payments.push({id:pid,amount:amount,mode:mode,date:date,ref:ref,type:payType,ts:new Date().toISOString(),user:currentUser});
     if(!g.ledger)g.ledger=[];
     g.ledger.push({type:'payment',note:payNote,ts:new Date().toISOString(),date:date,user:currentUser});
+    if(writeOff > 0.5){
+      // Audit G1: Full Redemption for less than is owed. The owner approved the
+      // difference; it is recorded as a waiver so the loan history shows it.
+      g.payments.push({id:pid+'-wo',amount:Math.round(writeOff),mode:'Waiver',date:date,ref:'Write-off at redemption',ts:new Date().toISOString(),type:'waiver',user:currentUser});
+      g.ledger.push({type:'waiver',note:'\u20b9'+Math.round(writeOff).toLocaleString('en-IN')+' written off at redemption (approved by '+currentUser+')',ts:new Date().toISOString(),user:currentUser});
+    }
     var newOut = girviOutstanding(g);
     var _successMsg;
     if(payType==='interest'){
@@ -2172,6 +2178,28 @@ function submitGirviPayment(gid){
     _girviCommit(gid, {snapshot:_snap}, function(err){
       if(!err){ renderGirvi(); renderDash(); toast(_successMsg); }
     });
+  }
+
+  // Audit G1: "Full Redemption" closes the loan and releases the gold, so the
+  // amount must cover what is owed. Work out what would still be owed after this
+  // payment without touching the loan. Short by more than a rupee: staff and
+  // managers are refused; the owner must approve a recorded write-off.
+  if(payType==='full'){
+    var _trial = Object.assign({}, g, {payments:(g.payments||[]).concat([{id:'trial',amount:amount,mode:mode,date:date,type:'full'}])});
+    var _short = girviOutstanding(_trial);
+    if(_short > 1){
+      var _shortTxt = '\u20b9'+Math.round(_short).toLocaleString('en-IN');
+      if(!isOwner()){
+        toast('\u26a0 Full Redemption is short by '+_shortTxt+'. Collect the full amount, or ask the owner to approve a write-off.');
+        return;
+      }
+      safeConfirm(
+        'Write off '+_shortTxt+'?',
+        'You entered \u20b9'+Math.round(amount).toLocaleString('en-IN')+' but \u20b9'+Math.round(amount+_short).toLocaleString('en-IN')+' is owed. Closing now releases the item and writes off '+_shortTxt+'. This is recorded on the loan under your name.',
+        function(){ doSubmit(_short); }, true
+      );
+      return;
+    }
   }
 
   // QA 1 Oct P1-9: the ledger keeps an Interest Only payment above what is due
