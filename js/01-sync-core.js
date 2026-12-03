@@ -1384,9 +1384,9 @@ function _editBillExistingSplits(sale){
 }
 
 // Any refund -- partial too, not just full -- locks the bill against Edit.
-// A refund is money already paid out, capped against the lockedGrand of that
-// moment (openRefundModal/_submitRefund), and calcSaleTotals() knows nothing
-// about sale.refunds. Editing items/charges afterwards re-locks a new grand
+// A refund is money already paid out, capped against the money received at that
+// moment (openRefundModal/_submitRefund); calcSaleTotals() reads sale.refunds only
+// to zero the balance of a fully refunded bill. Editing items/charges afterwards re-locks a new grand
 // the refunds were never measured against (a ₹10,000 bill partly refunded
 // ₹6,000 then edited down to ₹5,000 is over-refunded, still marked
 // 'partial'), and calcRefundAdj() re-reads the CURRENT items and GST % for
@@ -2596,11 +2596,13 @@ function openRefundModal(saleId) {
   var sale=(S.sales||[]).find(function(x){return x.id===saleId;});
   if(!sale){toast('Sale not found');return;}
   if(!canEditBills()){ toast('Staff accounts cannot issue refunds. Ask the owner or a manager.'); return; }
-  if(sale.refundStatus==='full'){toast('Already fully refunded');return;}
+  if(calcSaleTotals(sale).fullyRefunded && sale.refundStatus==='full'){toast('Already fully refunded');return;} // live check: money paid after a full refund can still be refunded
   if(_refundDayClosed(sale)){ toast('That day is closed. Only the owner can issue this refund.'); return; }
   var t=calcSaleTotals(sale);
   var done=(sale.refunds||[]).reduce(function(s,r){return s+r.amount;},0);
-  var maxR=t.grand-done;
+  // SB-01: a refund gives back money that was actually received, never more.
+  var maxR=t.adv-done;
+  if(t.adv<=0){toast('No money was received on this bill, so there is nothing to refund. To cancel an unpaid bill, delete it.');return;}
   if(maxR<=0){toast('Nothing left to refund');return;}
 
   var mInner=document.getElementById('refund-modal-inner');
@@ -2694,7 +2696,8 @@ function _submitRefund(saleId) {
   if(reason==='Other' && !note){ toast('Please write the reason in the notes box.'); return; }
   var t=calcSaleTotals(sale);
   var done=(sale.refunds||[]).reduce(function(s,r){return s+r.amount;},0);
-  if(amount > t.grand-done+1){toast('Amount exceeds refundable');return;}
+  if(t.adv<=0){ toast('No money was received on this bill, so there is nothing to refund.'); return; }
+  if(amount > t.adv-done+1){toast('Refund cannot be more than the money received (\u20b9'+Math.round(Math.max(0,t.adv-done)).toLocaleString('en-IN')+' left to refund)');return;}
   var checkedIdx = Array.prototype.slice.call(document.querySelectorAll('.rfnd-item-chk:checked'))
     .map(function(el){ return parseInt(el.value,10); });
   safeConfirm('Issue Refund?','Refund ₹'+Math.round(amount).toLocaleString('en-IN')+' to '+sale.customer+'?\nReason: '+reason,function(){
@@ -2710,7 +2713,7 @@ function _submitRefund(saleId) {
     });
     sale.refunds.push({id:refId,amount:amount,mode:mode,reason:reason,note:note,date:new Date().toISOString(),by:(SAAS&&SAAS.user?(SAAS.user.name||SAAS.user.email):'staff'),items:newIdx});
     var totalR=(sale.refunds||[]).reduce(function(s,r){return s+r.amount;},0);
-    sale.refundStatus = totalR>=t.grand-1 ? 'full' : 'partial';
+    sale.refundStatus = totalR>=t.adv-1 ? 'full' : 'partial'; // SB-01: full = all received money returned
 
     // Foundation audit B5: physically-returned items go back into
     // inventory as their OWN new product row with status 'returned'
