@@ -92,6 +92,17 @@ or re-add tier UI.
 - → FOR COWORK: tell P5 (void) and P6 (advance) threads to run `tests/pkg-role-allowlist.test.js` and match these rules (`voidedSales` record needs the same `id` and `invNo` as the removed bill; receipts need `id` and `amount` > 0). Look into the 1 failing test in `role-check.test.mjs`.
 - → FOR TANISH: merge when ready. Nothing runs until `store-proxy` is deployed (needs your yes, later). After deploy it only logs; do not set `enforce` until the logs run clean for a week.
 
+### 2026-12-03 (Lane 2 package P8 entry; number may clash after merges) - Claude Code (cloud session) - P8 Girvi phone clean-up (fix 12, Girvi part). Branch `claude/p8-girvi-phone`, PR open, not merged, not deployed.
+
+- **What (`js/08` only):** a Girvi loan's phone is now kept as bare 10 digits. Old loans typed as "+91 98200 33333" or "09820033333" are tidied in memory when the Girvi screen opens (reaches the cloud on the next normal save); the number as typed is kept once in `phoneAsTyped`. Landlines and short numbers are never changed, only flagged "check number". Phones show as "98200 33333". Edit loan now stores clean digits and refuses a new bad number (an old loan with an odd number can still be edited if the number is left alone). WhatsApp receipt uses the clean number.
+- **Bug found on the way:** in the Girvi list search, typing a name matched every loan (the phone test compared against an empty digit string). Now phone matches only on digits.
+- **Why it matters:** a loan typed with "+91" was missing from that customer's totals (audit probe W4). Cleaning the stored phone fixes that without touching `js/01`.
+- **Not done (outside js/08):** a NEW loan is saved by `saveGirviEntry` in `js/07`, so it keeps the typed form until the Girvi screen is opened once; the customer totals in `js/01` still compare raw strings (P7 should use `normPhone`).
+- **Tests:** new `tests/pkg-girvi-phones.test.js` (7). check.bat equivalents run in the cloud: syntax, regression 616 pass / 2 fail (same 2 time-zone failures as untouched main, box is UTC), karigar 344+91, edge-functions 94, pkg tests 7+7, AST checks. `sql-*.test.mjs` not run here.
+- **NOT verified:** `npm run test:e2e` (cloud cannot; Girvi path changed, so one run on 77c4aefe is needed). Only the new phone line was checked at 360 and 390 px in a headless browser (no sideways scroll); the real Girvi tab was not clicked through, and no real phone.
+- → FOR COWORK: include P8 in the wave-1 combined e2e on main; tell P7 to match Girvi by `normPhone`.
+- → FOR TANISH: merge when ready; after merge open Girvi on the test shop and look at a loan with a "+91" phone.
+
 ### 2026-12-03 (Lane 2 package P0 entry; number may clash after merges) - Claude Code (cloud session) - P0 data keys: `S.voidedSales` and `S.advanceReceipts` registered once. Branch `claude/project-thread-p5q16a`, draft PR, NOT merged, NOT deployed
 
 - **What:** two new empty shop lists added to every place shop data travels: cloud load and save (`js/01`), device cache save, load and normalise (`js/04`), backup export and restore (`js/05`), plus `checks/roundtrip.js`. Nothing reads or writes them yet; later packages (P5 void, P6 advance) only fill them, so they never touch these lists again.
