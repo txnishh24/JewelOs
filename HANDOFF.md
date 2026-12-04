@@ -86,6 +86,7 @@ or re-add tier UI.
 - Test files only: `unlockPinIfAsked()` in `tests/e2e/fixtures/testShop.js`, used by `login()` and auth spec 3. No app code changed.
 - Full run: 42 passed, 1 failed (edit bill, "clearing Old Gold to 0": the "Bill updated & saved" message did not appear within 10 s; page still showed "Saving..."). All auth and session-restore specs passed.
 - That test alone: failed once, then passed once. A traced copy showed the save succeed (PUT 200) in 3.6 to 6.1 s. Likely a slow save on the large test shop (inferred).
+- Third full run: 42/43. A different test failed (invoice numbers: not back on Home within 5 s) and passed alone; edit bill passed this time.
 - NOT verified: a clean 43/43, old live client sign-in, real phone. Site not deployed.
 
 -> FOR COWORK: hold the site deploy until Tanish decides on the one flaky test.
