@@ -81,6 +81,15 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-05 - Claude Code (local) - Wave 2 combined e2e: PR 40 + PR 39
+
+- PR 40 (`273a982`) and PR 39 (`de3f50a`) merged on top of main `3d8e902` in a temp worktree (merge commit `bc873dd`). Only conflict: HANDOFF.md, both entries kept.
+- `npm run test:e2e` on shop `77c4aefe`: 43/43 passed in 7.4 min, no retries. Includes the 360px and 390px layout specs.
+- Tests: regression 619, karigar-v2 344, karigar-ledger-client 91, edge-functions 94, all pkg tests pass; backup-check and roundtrip OK. AST checks needed `acorn` installed in scratch (check.bat prints "passed" even when they crash); output differs from main only by counts.
+- Not verified: real phone, live URL, order-to-bill and bill-cancel click-through. Not deployed. PR 38 not included.
+
+→ FOR COWORK: ask a CA how cancelled invoices and number gaps should appear in GSTR-1.
+
 ### 2026-12-04 (Lane 2 package P5 entry; number may clash after merges) - Claude Code (cloud session) - P5 void instead of delete (audit fix 10). Branch `claude/p5-void-bills`, draft PR, NOT merged, NOT deployed
 
 - What changed: cancelling a bill (owner or manager, reason always asked) now copies the whole bill into `S.voidedSales` (with `voidedOn`, `voidedBy`, `reason` and `reversal`, the money taken per payment mode), takes it out of `S.sales`, puts stock back, reopens the linked order (link fields removed, status back to `ready`), and keeps the invoice number in `S.voidedInvNos`. Button now says "Cancel bill". Refund or returned-item bills still cannot be cancelled (SB-03, unchanged).
