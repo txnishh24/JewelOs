@@ -81,6 +81,16 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-03 (Lane 2 package P2 entry; number may clash after merges) - Claude Code (cloud session) - P2 safe restore (audit fix 16). Branch `claude/p2-safe-restore`, draft PR, NOT merged, NOT deployed
+
+- **What changed (plain words).** Restoring a backup file is now careful. (1) The file must belong to THIS shop; a file from another shop is refused. A file with no shop tag asks for an extra warning. (2) A damaged file (wrong shape, same bill twice, bad counters) is refused before anything is touched. (3) The confirm box shows what the file holds (bills, stock, customers) and its date. (4) A safety copy of today's data downloads first; if that fails, nothing is restored. (5) If the cloud save fails, every list is put back exactly as it was (before, the restore stayed on the phone only). (6) Bill, sale, order and invoice counters never go backwards, so no invoice number issued after the backup gets reused. (7) The Day Book no longer posts a fake "Correction" cash entry on today after a restore: closed days are re-baselined quietly in memory (`dbRebaselineCloses`, js/10); their closing figures are not changed.
+- **Files.** `js/05-auth-login.js` (`backupCheck`, `backupApply`, `processBackupFile`), `js/10-daybook.js` (`dbRebaselineCloses`), new `tests/pkg-safe-restore.test.js` (11 tests). js/07 not needed. No migration, no deploy, no new module.
+- **Ran (cloud, TZ=Asia/Kolkata).** node --check all js: OK. regression 618/0, karigar-v2 344/0, karigar-ledger-client 91/0, edge-functions 94/0 (needed sucrase), pkg-data-keys 7/0, pkg-safe-restore 11/0. checks: backup-check and roundtrip clean (35 keys survive). scope/handlers/ids/css/loadorder output same as before my change (only a line number moved).
+- **NOT run / NOT verified.** `npm run test:e2e` (cloud cannot). No real browser or phone: the confirm box wording and the file-picker flow on 360px/390px were not looked at (no layout change, text only, but a longer confirm message). A real file download of the safety copy on a phone was not tried. Rebaseline only touches `autoIn/autoOut` of closed days; if a jeweller expected a restore to restate a closed day visibly, that no longer shows.
+- **Not changed on purpose.** Restore still replaces the whole shop blob; staff roster still never restored.
+- → FOR COWORK: queue this PR in the wave 1 e2e run (Day Book, failed saves) after Tanish merges; nothing else.
+- → FOR TANISH: merge when ready. On the test shop: make a backup, change a bill, restore it, open Day Book and check no "Correction" line appears today; then try a backup from another shop and see it refused.
+
 ### 2026-12-03 (Lane 2 package P3 entry; number may clash after merges) - Claude Code (cloud session) - P3 audit fix 17: shop details frozen onto each bill. Branch `claude/project-thread-wiggod`, draft PR, NOT merged, NOT deployed
 
 - Each new bill now stores a copy of the shop's name, city, phone and GSTIN (`sale.seller`). The printed bill reads that copy, so editing Settings later no longer rewrites old bills (name, GSTIN, "Tax Invoice" vs "Memo Bill").
