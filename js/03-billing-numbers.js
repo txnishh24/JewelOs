@@ -795,7 +795,7 @@ function showCustHistory(encKey){
     // Delete button
     var btnDel=document.createElement('button');
     btnDel.className='btn btn-sm btn-danger';
-    btnDel.innerHTML=isOwner()?'&#128465; Delete':'&#128465; Void';
+    btnDel.innerHTML='&#128465; Cancel bill';
     (function(sid){btnDel.onclick=function(){deleteSale(sid);};})(s.id);
     if(isManager() && canChangeBill(s)) btnRow.appendChild(btnDel);
 
@@ -866,23 +866,28 @@ function deleteSale(saleId){
   // returned piece back in stock a second time (the return already made its own stock row) and wipe the refund's
   // cash-out from the Day Book. Cancel-with-reversal is a later job; until then the bill and its refund stay.
   if((sale.refunds||[]).length || (sale.returnedItemIdx||[]).length || sale.refundStatus){
-    toast('\u26a0 This bill has a refund or a returned item, so it cannot be deleted or voided. Its refund is part of the cash book.');
+    toast('\u26a0 This bill has a refund or a returned item, so it cannot be cancelled. Its refund is part of the cash book.');
     return;
   }
-  // R26: a manager VOIDS (reason required, not on a closed day). Only the owner deletes outright.
-  var isVoid = !isOwner();
-  var voidReason = '';
-  if(isVoid){
-    if(dbSaleDayClosed(sale)){ toast('That bill is on a closed day. Only the owner can void it.'); return; }
-    askReason('Void bill '+sale.invNo+'?', 'Why is this bill being voided? It is kept in the audit trail.', 'Continue', function(r){ _deleteSaleGo(sale, saleId, true, r); });
-    return;
-  }
-  _deleteSaleGo(sale, saleId, false, '');
+  // P5: nobody deletes a bill any more. Owner and manager both CANCEL it with a reason: the bill is kept in S.voidedSales,
+  // its money and stock are reversed today, and its number stays used. The reversal posts on today, so a closed day is never
+  // rewritten; a manager is still kept off a bill on a closed day because the server's role check (checkVoid) refuses it.
+  if(!isOwner() && dbSaleDayClosed(sale)){ toast('That bill is on a closed day. Only the owner can cancel it.'); return; }
+  askReason('Cancel bill '+sale.invNo+'?', 'Why is this bill being cancelled? The bill is kept, marked cancelled, with this reason.', 'Continue', function(r){ _deleteSaleGo(sale, saleId, true, r); });
 }
 function _deleteSaleGo(sale, saleId, isVoid, voidReason){
   var t=calcSaleTotals(sale);
-  safeConfirm((isVoid?'Void':'Delete')+' bill '+sale.invNo+'?','\u20b9'+Math.round(t.grand).toLocaleString('en-IN')+' for '+sale.customer+'. Cannot be undone.',function(){
+  safeConfirm('Cancel bill '+sale.invNo+'?','\u20b9'+Math.round(t.grand).toLocaleString('en-IN')+' for '+sale.customer+'. The bill is kept, marked cancelled. Stock goes back and money taken is reversed today.',function(){
     if(!isManager()) return;
+    if(!S.sales.some(function(x){return x.id===saleId;})) return;   // already cancelled (double tap)
+    if(!Array.isArray(S.voidedSales)) S.voidedSales=[];
+    // The whole bill is copied first (before anything is changed), then taken out of the live list.
+    var rec = JSON.parse(JSON.stringify(sale));
+    rec.voidedOn = new Date().toISOString();
+    rec.voidedBy = (SAAS&&SAAS.user&&(SAAS.user.name||SAAS.user.email))||'';
+    rec.voidedRole = (SAAS&&SAAS.user&&SAAS.user.role)||'';
+    rec.reason = String(voidReason||'').slice(0,200);
+    rec.reversal = (typeof dbVoidReversal==='function') ? dbVoidReversal(sale) : [];   // money taken, per mode, going back out today
     (sale.items||[]).forEach(function(i){
       var p=S.products.find(function(x){return x.id===i.pid;});
       if(!p) return;
@@ -893,23 +898,31 @@ function _deleteSaleGo(sale, saleId, isVoid, voidReason){
       if(p.unitNetWeight){ p.netWeight=Math.round(p.unitNetWeight*p.qty*1000)/1000; }
       p.status='available';
     });
+    // The order this bill was made from is opened again, so it can be billed once more.
+    (S.orders||[]).forEach(function(o){
+      if(o.billedSaleId!==saleId) return;
+      delete o.billedSaleId; delete o.billedInvNo; delete o.linkedSale;
+      if(o.status==='delivered') o.status='ready';
+      if(!Array.isArray(o.statusHistory)) o.statusHistory=[];
+      o.statusHistory.push({status:o.status,date:rec.voidedOn,note:'Bill '+sale.invNo+' cancelled, order reopened'});
+    });
+    S.voidedSales.push(rec);
     S.sales=S.sales.filter(function(x){return x.id!==saleId;});
     // Its invoice number stays used: never re-issued or re-typed (GST).
     if(sale.invNo){ if(!Array.isArray(S.voidedInvNos)) S.voidedInvNos=[]; S.voidedInvNos.push(sale.invNo); }
-    auditLog('delete','sale',saleId,'Bill '+sale.invNo+(isVoid?' voided':' deleted')+' — ₹'+Math.round(t.grand).toLocaleString('en-IN')+(isVoid?' | reason: '+voidReason:'')); // H4: bill delete had no central audit trail
+    auditLog('delete','sale',saleId,'Bill '+sale.invNo+' voided \u2014 \u20b9'+Math.round(t.grand).toLocaleString('en-IN')+' | reason: '+rec.reason); // H4: central audit trail
     saveToCloud(function(err){
-      if(!err){
-        toast(isVoid?'Bill voided & stock restored':'Bill deleted & stock restored');
-        var remaining=S.sales.filter(function(s){
-          return ((s.customer||'Walk-in')+(s.phone?'_'+s.phone:''))===((sale.customer||'Walk-in')+(sale.phone?'_'+sale.phone:''));
-        });
-        if(remaining.length){
-          showCustHistory(encodeURIComponent((sale.customer||'Walk-in')+(sale.phone?'_'+sale.phone:'')));
-        } else {
-          closeCustModal();
-        }
-        renderCustomers();
+      if(err) return;   // same as every other save: saveToCloud already tells the user and keeps the change for retry
+      toast('Bill cancelled & stock restored');
+      var remaining=S.sales.filter(function(s){
+        return ((s.customer||'Walk-in')+(s.phone?'_'+s.phone:''))===((sale.customer||'Walk-in')+(sale.phone?'_'+sale.phone:''));
+      });
+      if(remaining.length){
+        showCustHistory(encodeURIComponent((sale.customer||'Walk-in')+(sale.phone?'_'+sale.phone:'')));
+      } else {
+        closeCustModal();
       }
+      renderCustomers();
     });
   },true);
   return;
@@ -1113,9 +1126,18 @@ function exportMonthCSV(){
 // ── GSTR-1 EXPORT ────────────────────────────────────────────────────
 // Generates B2C summary CSV compatible with GST portal upload
 // Format: GSTIN, Invoice No, Date, Customer GSTIN, Taxable Value, CGST, SGST, IGST, Total
+// P5: GST bills for the export: live ones, then cancelled ones (S.voidedSales) flagged _cancelled so they are listed, not dropped.
+// A cancelled invoice number must still appear in the filing; how to show its value is for a CA to confirm.
+function gstrSales(keep){
+  var live = (S.sales||[]).filter(function(s){ return (parseFloat(s.gst)||0) > 0 && keep(s); });
+  var gone = (S.voidedSales||[]).filter(function(s){ return (parseFloat(s.gst)||0) > 0 && keep(s); }).map(function(s){
+    var c = Object.assign({}, s); c._cancelled = true; return c;
+  });
+  return live.concat(gone);
+}
 function exportGSTR1(){
   if(!isManager()){ toast('Only the owner or a manager can export'); return; }   // Reports audit R-6: these files carry customer phones, GSTINs and balances
-  var sales = (S.sales||[]).filter(function(s){ return (parseFloat(s.gst)||0) > 0; });
+  var sales = gstrSales(function(){ return true; });
   if(!sales.length){ toast('No GST sales found in current data'); return; }
 
   // Ask user for month/year filter
@@ -1139,9 +1161,7 @@ function exportGSTR1(){
 function exportGSTR1Month(ym){
   if(!isManager()){ toast('Only the owner or a manager can export'); return; }   // Reports audit R-6: these files carry customer phones, GSTINs and balances
   // ym = 'YYYY-MM'
-  var sales = (S.sales||[]).filter(function(s){
-    return (parseFloat(s.gst)||0) > 0 && s.date && dbDayKey(s.date).slice(0,7) === ym; // local IST month
-  });
+  var sales = gstrSales(function(s){ return s.date && dbDayKey(s.date).slice(0,7) === ym; }); // local IST month
   if(!sales.length){ toast('No GST sales for ' + ym); return; }
   _doGSTR1Export(sales, ym);
 }
@@ -1156,7 +1176,7 @@ function _doGSTR1Export(sales, label){
      'Place of Supply', 'Reverse Charge', 'Invoice Type', 'Customer GSTIN',
      'Customer Name', 'Customer Phone',
      'Taxable Value (₹)', 'IGST (₹)', 'CGST (₹)', 'SGST/UTGST (₹)',
-     'HSN Code', 'GST Rate %']
+     'HSN Code', 'GST Rate %', 'Status']
   ];
 
   sales.forEach(function(s){
@@ -1184,6 +1204,9 @@ function _doGSTR1Export(sales, label){
     var invDay = s.date ? dbDayKey(s.date) : '';
     if(invDay){ var parts = invDay.split('-'); invDate = parts[2]+'-'+parts[1]+'-'+parts[0]; }
 
+    // A cancelled invoice keeps its number and date but carries no value, so the CSV's totals stay right.
+    var cx = s._cancelled === true;
+    if(cx){ t = {grand:0}; taxable = 0; igst = 0; cgst = 0; sgst = 0; }
     rows.push([
       shopGSTIN,
       s.invNo || '',
@@ -1200,7 +1223,8 @@ function _doGSTR1Export(sales, label){
       cgst.toFixed(2),
       sgst.toFixed(2),
       '7113',   // HSN for articles of jewellery
-      gstRate.toFixed(1)
+      gstRate.toFixed(1),
+      cx ? 'Cancelled' : 'Active'
     ]);
   });
 
@@ -1221,7 +1245,7 @@ function _doGSTR1Export(sales, label){
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 
-  if(typeof saasActivityLog==='function') saasActivityLog('reports','Exported GSTR-1 CSV: '+(sales.length)+' sales');
+  if(typeof saasActivityLog==='function') saasActivityLog('reports','Exported GSTR-1 CSV: '+(sales.length)+' sales (incl. cancelled)');
   toast('\u2705 GSTR-1 CSV exported — ' + sales.length + ' invoices');
 }
 
@@ -1247,7 +1271,7 @@ function renderReports(entrance){
   (function(){
     var btnEl = document.getElementById('gstr1-month-btns');
     if(btnEl){
-      var gstSales = (S.sales||[]).filter(function(s){ return (parseFloat(s.gst)||0)>0 && s.date; });
+      var gstSales = gstrSales(function(s){ return !!s.date; });
       var months = {};
       gstSales.forEach(function(s){ var m=dbDayKey(s.date).slice(0,7); months[m]=(months[m]||0)+1; });
       var mList = Object.keys(months).sort().reverse().slice(0,6);

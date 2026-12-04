@@ -2551,11 +2551,11 @@ body:has(#panel-karigars.active){background:#F5F5F7;}
         <div class="form-grid" style="grid-template-columns:1fr 1fr;">
           <div class="fg">
             <label>Advance amount (&#8377;)</label>
-            <input id="s-prev-advance" type="number" inputmode="decimal" value="0" placeholder="From order booking" oninput="updateSum()" onfocus="zeroFieldFocus(this)" onblur="zeroFieldBlur(this)"/>
+            <input id="s-prev-advance" type="number" inputmode="decimal" value="0" placeholder="From order only" readonly tabindex="-1" style="background:var(--bg2);"/>
           </div>
           <div class="fg">
             <label>Advance paid via</label>
-            <select id="s-prev-advance-mode">
+            <select id="s-prev-advance-mode" disabled style="background:var(--bg2);">
               <option value="Cash">Cash</option>
               <option value="UPI">UPI</option>
               <option value="Card">Card</option>
@@ -2564,6 +2564,7 @@ body:has(#panel-karigars.active){background:#F5F5F7;}
             </select>
           </div>
         </div>
+        <div style="font-size:11px;color:var(--text3);margin:-4px 0 8px;">Filled only when you bill an order (Orders &rarr; Deliver &amp; Create Bill). It cannot be typed.</div>
       </details>
 
       <!-- NOW PAYING — balance settlement -->

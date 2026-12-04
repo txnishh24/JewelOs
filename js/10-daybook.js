@@ -142,74 +142,111 @@ function dbInit(){
 // day book cannot invent a mode — but it is returned so a renderer can
 // show "amount not counted, mode unknown" instead of silently omitting it.
 
+// One sale's Day Book lines for one day. dateKey null = every day (used once, when a bill is cancelled, to work out what to reverse).
+function dbSaleLines(sale, dateKey, lines){
+  function on(d){ return dateKey == null || dbDayKey(d) === dateKey; }
+  // R28: sample (demo) bills never put cash in the Day Book (INV-D001 had added Rs 1,20,000 to today).
+  if(String(sale.id||'').indexOf('demo-') === 0) return;
+  // A1: creation-time payment, same three-tier precedence the edit-bill
+  // modal uses (js/01-sync-core.js) — never sum tiers, only the first
+  // that applies.
+  if(on(sale.date)){
+    var creationPays;
+    if(sale.splitPayments && sale.splitPayments.length){
+      creationPays = sale.splitPayments;
+    } else if(sale.nowPaying && sale.nowPaying.amount > 0){
+      creationPays = [{amount:sale.nowPaying.amount, mode:sale.nowPaying.mode}];
+    } else if((sale.prevAdvance && sale.prevAdvance.amount > 0) || (sale.oldGold && sale.oldGold.value > 0)){
+      // sale.advance = splitAdv+prevAdv+og (js/01-sync-core.js _applyEditBillForm,
+      // js/02-ui-inactivity-modals.js buildSaleObj) — reaching this branch with
+      // splitPayments/nowPaying both empty means splitAdv is 0, so sale.advance
+      // here is ENTIRELY prevAdvance/oldGold money, which A2/A3 above say must
+      // never become a line. Tier 3 below is for a genuinely legacy sale with
+      // none of these structured fields, where sale.advance is a raw,
+      // undifferentiated creation-time figure safe to post as-is; a sale that
+      // actually has oldGold/prevAdvance must never fall through to it.
+      creationPays = [];
+    } else {
+      creationPays = [{amount:sale.advance||0, mode:sale.payment}];
+    }
+    creationPays.forEach(function(p){
+      if(!(p.amount > 0)) return;
+      if(dbIsCash(p.mode)){
+        lines.push({dir:'in', amount:dbRound(p.amount), cat:'sale', label:'Sale '+(sale.invNo||''), src:'sale', srcId:sale.id, ref:sale.invNo||''});
+      } else {
+        lines.push({dir:'in', nonCash:true, mode:p.mode||'', amount:dbRound(p.amount), cat:'sale', label:'Sale '+(sale.invNo||''), src:'sale', srcId:sale.id, ref:sale.invNo||''});
+      }
+    });
+    // A2 sale.prevAdvance and A3 sale.oldGold: never a line — see header note.
+  }
+
+  // A4: cash collected later against an already-made sale. Own date,
+  // never the sale date.
+  (sale.extraPayments||[]).forEach(function(p){
+    if(!on(p.date)) return;
+    if(!p.amount || p.amount <= 0) return;
+    if(p.mode === 'Manual'){
+      lines.push({dir:null, unknown:true, amount:dbRound(p.amount), cat:'sale-manual-settle', label:'Sale '+(sale.invNo||'')+' settled, mode not recorded', src:'sale', srcId:sale.id, ref:p.id});
+      return;
+    }
+    var dir = (p.type === 'reversal') ? 'out' : 'in';
+    var extraCat = dir==='out' ? 'sale-payment-reversal' : 'sale-extra-payment';
+    if(!dbIsCash(p.mode)){
+      lines.push({dir:dir, nonCash:true, mode:p.mode||'', amount:dbRound(p.amount), cat:extraCat, label:'Sale '+(sale.invNo||''), src:'sale', srcId:sale.id, ref:p.id});
+      return;
+    }
+    lines.push({dir:dir, amount:dbRound(p.amount), cat:extraCat, label:'Sale '+(sale.invNo||''), src:'sale', srcId:sale.id, ref:p.id});
+  });
+  // A6 sale.paymentHistory: never a line — it mirrors A1/A4, see header note.
+
+  // A5: refunds paid in cash, out, on the refund's own date.
+  (sale.refunds||[]).forEach(function(r){
+    if(!on(r.date)) return;
+    if(!r.amount || r.amount <= 0) return;
+    if(!dbIsCash(r.mode)){
+      lines.push({dir:'out', nonCash:true, mode:r.mode||'', amount:dbRound(r.amount), cat:'sale-refund', label:'Refund, sale '+(sale.invNo||''), src:'sale', srcId:sale.id, ref:r.id});
+      return;
+    }
+    lines.push({dir:'out', amount:dbRound(r.amount), cat:'sale-refund', label:'Refund, sale '+(sale.invNo||''), src:'sale', srcId:sale.id, ref:r.id});
+  });
+}
+
+// P5: what must go back out when a bill is cancelled. Everything the bill ever took in (or paid out), summed per payment mode,
+// from the same lines the Day Book already shows, so the reversal can never disagree with them. Unknown-mode lines are skipped
+// (the Day Book never counted them). Stored on the cancelled-bill record, so it is fixed at the moment of cancelling.
+function dbVoidReversal(sale){
+  var ls = [], net = {}, order = [], shown = {};
+  dbSaleLines(sale, null, ls);
+  ls.forEach(function(l){
+    if(l.unknown || !(l.amount > 0) || (l.dir !== 'in' && l.dir !== 'out')) return;
+    var m = l.nonCash ? String(l.mode || '').trim() : 'Cash';
+    var k = m.toLowerCase();   // 'UPI' and 'upi' are one bucket; an empty mode stays empty
+    if(!(k in net)){ net[k] = 0; order.push(k); shown[k] = m; }
+    net[k] = dbRound(net[k] + (l.dir === 'in' ? l.amount : -l.amount));
+  });
+  var out = [];
+  order.forEach(function(k){
+    if(Math.abs(net[k]) < 0.005) return;
+    out.push({dir:(net[k] > 0 ? 'out' : 'in'), amount:Math.abs(net[k]), mode:shown[k]});
+  });
+  return out;
+}
+
 function dbAutoLines(dateKey){
   var lines = [];
 
   // ── A. Sales ──────────────────────────────────────────────────────
-  (S.sales||[]).forEach(function(sale){
-    // R28: sample (demo) bills never put cash in the Day Book (INV-D001 had added Rs 1,20,000 to today).
-    if(String(sale.id||'').indexOf('demo-') === 0) return;
-    // A1: creation-time payment, same three-tier precedence the edit-bill
-    // modal uses (js/01-sync-core.js) — never sum tiers, only the first
-    // that applies.
-    if(dbDayKey(sale.date) === dateKey){
-      var creationPays;
-      if(sale.splitPayments && sale.splitPayments.length){
-        creationPays = sale.splitPayments;
-      } else if(sale.nowPaying && sale.nowPaying.amount > 0){
-        creationPays = [{amount:sale.nowPaying.amount, mode:sale.nowPaying.mode}];
-      } else if((sale.prevAdvance && sale.prevAdvance.amount > 0) || (sale.oldGold && sale.oldGold.value > 0)){
-        // sale.advance = splitAdv+prevAdv+og (js/01-sync-core.js _applyEditBillForm,
-        // js/02-ui-inactivity-modals.js buildSaleObj) — reaching this branch with
-        // splitPayments/nowPaying both empty means splitAdv is 0, so sale.advance
-        // here is ENTIRELY prevAdvance/oldGold money, which A2/A3 above say must
-        // never become a line. Tier 3 below is for a genuinely legacy sale with
-        // none of these structured fields, where sale.advance is a raw,
-        // undifferentiated creation-time figure safe to post as-is; a sale that
-        // actually has oldGold/prevAdvance must never fall through to it.
-        creationPays = [];
-      } else {
-        creationPays = [{amount:sale.advance||0, mode:sale.payment}];
-      }
-      creationPays.forEach(function(p){
-        if(!(p.amount > 0)) return;
-        if(dbIsCash(p.mode)){
-          lines.push({dir:'in', amount:dbRound(p.amount), cat:'sale', label:'Sale '+(sale.invNo||''), src:'sale', srcId:sale.id, ref:sale.invNo||''});
-        } else {
-          lines.push({dir:'in', nonCash:true, mode:p.mode||'', amount:dbRound(p.amount), cat:'sale', label:'Sale '+(sale.invNo||''), src:'sale', srcId:sale.id, ref:sale.invNo||''});
-        }
-      });
-      // A2 sale.prevAdvance and A3 sale.oldGold: never a line — see header note.
-    }
-
-    // A4: cash collected later against an already-made sale. Own date,
-    // never the sale date.
-    (sale.extraPayments||[]).forEach(function(p){
-      if(dbDayKey(p.date) !== dateKey) return;
-      if(!p.amount || p.amount <= 0) return;
-      if(p.mode === 'Manual'){
-        lines.push({dir:null, unknown:true, amount:dbRound(p.amount), cat:'sale-manual-settle', label:'Sale '+(sale.invNo||'')+' settled, mode not recorded', src:'sale', srcId:sale.id, ref:p.id});
-        return;
-      }
-      var dir = (p.type === 'reversal') ? 'out' : 'in';
-      var extraCat = dir==='out' ? 'sale-payment-reversal' : 'sale-extra-payment';
-      if(!dbIsCash(p.mode)){
-        lines.push({dir:dir, nonCash:true, mode:p.mode||'', amount:dbRound(p.amount), cat:extraCat, label:'Sale '+(sale.invNo||''), src:'sale', srcId:sale.id, ref:p.id});
-        return;
-      }
-      lines.push({dir:dir, amount:dbRound(p.amount), cat:extraCat, label:'Sale '+(sale.invNo||''), src:'sale', srcId:sale.id, ref:p.id});
-    });
-    // A6 sale.paymentHistory: never a line — it mirrors A1/A4, see header note.
-
-    // A5: refunds paid in cash, out, on the refund's own date.
-    (sale.refunds||[]).forEach(function(r){
-      if(dbDayKey(r.date) !== dateKey) return;
-      if(!r.amount || r.amount <= 0) return;
-      if(!dbIsCash(r.mode)){
-        lines.push({dir:'out', nonCash:true, mode:r.mode||'', amount:dbRound(r.amount), cat:'sale-refund', label:'Refund, sale '+(sale.invNo||''), src:'sale', srcId:sale.id, ref:r.id});
-        return;
-      }
-      lines.push({dir:'out', amount:dbRound(r.amount), cat:'sale-refund', label:'Refund, sale '+(sale.invNo||''), src:'sale', srcId:sale.id, ref:r.id});
+  (S.sales||[]).forEach(function(sale){ dbSaleLines(sale, dateKey, lines); });
+  // A7 (P5): a cancelled bill stays here. Its own lines still sit on their own days (the money really came in then);
+  // the reversal posts out on the day it was cancelled. Nothing is rewritten, so a closed day never changes.
+  (S.voidedSales||[]).forEach(function(v){
+    dbSaleLines(v, dateKey, lines);
+    if(dbDayKey(v.voidedOn) !== dateKey) return;
+    (v.reversal||[]).forEach(function(r){
+      if(!(r.amount > 0)) return;
+      var rl = {dir:(r.dir === 'in' ? 'in' : 'out'), amount:dbRound(r.amount), cat:'sale-void-reversal', label:'Bill '+(v.invNo||'')+' cancelled', src:'sale', srcId:v.id, ref:'void-'+v.id};
+      if(!dbIsCash(r.mode)){ rl.nonCash = true; rl.mode = r.mode || ''; }
+      lines.push(rl);
     });
   });
 
@@ -439,10 +476,11 @@ function dbMovementDatesInRange(loKey, hiKeyExclusive, loInclusive){
     var passesLo = loInclusive ? (k >= loKey) : (k > loKey);
     if(passesLo && k < hiKeyExclusive) set[k] = true;
   }
-  (S.sales||[]).forEach(function(s){
+  (S.sales||[]).concat(S.voidedSales||[]).forEach(function(s){
     consider(dbDayKey(s.date));
     (s.extraPayments||[]).forEach(function(p){ consider(dbDayKey(p.date)); });
     (s.refunds||[]).forEach(function(r){ consider(dbDayKey(r.date)); });
+    if(s.voidedOn) consider(dbDayKey(s.voidedOn));
   });
   (S.purchases||[]).forEach(function(b){
     consider(dbDayKey(b.date));

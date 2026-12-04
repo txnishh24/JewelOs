@@ -598,6 +598,49 @@ function assignOrderToKarigar(ordId, ans){
 // and only once that sale has actually been recorded.
 var _pendingOrderConversion = null;
 
+// P6 (audit fix 13): the ONLY source of a bill's "advance already paid".
+// Read from the order being billed, never from what is typed in the form, so
+// staff cannot invent an advance. Returns zero when no order is being billed.
+// (Advance receipts, S.advanceReceipts, are added to this one function in P7.)
+function orderAdvanceModes(o){
+  var modes=[];
+  (o.ledger||[]).forEach(function(t){
+    if(t.type==='reversal'||ordPaymentReversed(o,t.txnId)) return;
+    var m=t.mode||'Cash';
+    if(modes.indexOf(m)===-1) modes.push(m);
+  });
+  return modes;
+}
+function trustedSaleAdvance(){
+  var none={amount:0,mode:'Cash',orderId:''};
+  if(typeof _pendingOrderConversion==='undefined'||!_pendingOrderConversion) return none;
+  var o=(S.orders||[]).find(function(x){return x.id===_pendingOrderConversion;});
+  if(!o||o.billedSaleId) return none;
+  var amt=Math.max(0,ordAdvance(o));
+  if(!(amt>0)) return none;
+  var modes=orderAdvanceModes(o);
+  return {amount:amt,mode:modes.length?modes.join('+'):'Cash',orderId:o.id};
+}
+
+// P6 (audit fix 14): the booked gold rate (Rs per gram) on an order, as it
+// applies to one line. The booked rate is quoted for the order's first gold
+// line; a line of another purity keeps the same ratio to it that today's
+// rates have. Silver and plated lines are not touched. 0 = use the live rate.
+function orderBookedRate(o, metal, purity){
+  var booked=parseFloat(o&&o.finalRate)||0;
+  if(!(booked>0)||metal!=='gold') return 0;
+  if(purity==='Gold Plated') return 0;
+  var basis='22K';
+  var items=(o.items||[]);
+  for(var i=0;i<items.length;i++){
+    if((items[i].metal||'gold')==='gold'){ basis=items[i].purity||'22K'; break; }
+  }
+  if(purity===basis) return Math.round(booked*100)/100;
+  var liveBasis=getRate('gold',basis), livePur=getRate('gold',purity);
+  if(!(liveBasis>0)||!(livePur>0)) return 0;
+  return Math.round(booked*livePur/liveBasis*100)/100;
+}
+
 function convertToSale(ordId){
   var o=S.orders.find(function(x){return x.id===ordId;});if(!o)return;
   if(o.billedSaleId){toast('This order has already been billed ('+o.billedInvNo+')');return;}
@@ -649,7 +692,9 @@ function convertToSale(ordId){
                       // `making` above — karigarCostOf() (01-sync-core.js)
                       // reads this array on the final bill the same way
                       // orderProfitEst() already did on the order estimate.
-                      karigarStages:(it.karigarStages||[]).slice()});
+                      karigarStages:(it.karigarStages||[]).slice(),
+                      // P6 (fix 14): the rate the customer booked, 0 = today's rate
+                      bookedRate:orderBookedRate(o, metal, purity)});
         }
       });
       if(lines.length){
@@ -663,8 +708,21 @@ function convertToSale(ordId){
       }
     }
     if(flatMaking > 0) document.getElementById('s-making').value = flatMaking;
-    // Total advance already paid → fills prev advance correctly
+    // P6 (fix 14): gold the customer handed over with the order goes in as
+    // old gold (weight + purity), so the bill credits it.
+    var gd=parseFloat(o.goldDeposit)||0;
+    if(gd>0 && typeof setOgMode==='function'){
+      setOgMode('calc');
+      var gwEl=document.getElementById('s-oldgold-wt'); if(gwEl) gwEl.value=gd;
+      var gpEl=document.getElementById('s-oldgold-purity'); if(gpEl) gpEl.value=o.goldPurity||'22K';
+      var gdEl=document.getElementById('s-oldgold-ded'); if(gdEl) gdEl.value='';
+    }
+    // Total advance already paid. The field is read-only; buildSaleObj()
+    // re-reads the amount from this order (fix 13), never from the field.
     document.getElementById('s-prev-advance').value=totalAdv;
+    var advModeEl=document.getElementById('s-prev-advance-mode');
+    var advModes=orderAdvanceModes(o);
+    if(advModeEl && advModes.length===1) advModeEl.value=advModes[0];
     document.getElementById('s-notes').value='Order: '+o.ordNo+(o.notes?' | '+o.notes:'');
     document.getElementById('s-invno').value=''; // assigned at save time (F3)
     var bal=Math.max(0,(o.quote||0)-totalAdv);

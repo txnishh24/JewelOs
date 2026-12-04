@@ -81,6 +81,39 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-05 - Claude Code (local) - Wave 2 combined e2e: PR 40 + PR 39
+
+- PR 40 (`273a982`) and PR 39 (`de3f50a`) merged on top of main `3d8e902` in a temp worktree (merge commit `bc873dd`). Only conflict: HANDOFF.md, both entries kept.
+- `npm run test:e2e` on shop `77c4aefe`: 43/43 passed in 7.4 min, no retries. Includes the 360px and 390px layout specs.
+- Tests: regression 619, karigar-v2 344, karigar-ledger-client 91, edge-functions 94, all pkg tests pass; backup-check and roundtrip OK. AST checks needed `acorn` installed in scratch (check.bat prints "passed" even when they crash); output differs from main only by counts.
+- Not verified: real phone, live URL, order-to-bill and bill-cancel click-through. Merged to main under Tanish's standing order (3 Dec). Not deployed. PR 38 not included.
+
+→ FOR COWORK: ask a CA how cancelled invoices and number gaps should appear in GSTR-1.
+
+### 2026-12-04 (Lane 2 package P5 entry; number may clash after merges) - Claude Code (cloud session) - P5 void instead of delete (audit fix 10). Branch `claude/p5-void-bills`, draft PR, NOT merged, NOT deployed
+
+- What changed: cancelling a bill (owner or manager, reason always asked) now copies the whole bill into `S.voidedSales` (with `voidedOn`, `voidedBy`, `reason` and `reversal`, the money taken per payment mode), takes it out of `S.sales`, puts stock back, reopens the linked order (link fields removed, status back to `ready`), and keeps the invoice number in `S.voidedInvNos`. Button now says "Cancel bill". Refund or returned-item bills still cannot be cancelled (SB-03, unchanged).
+- Day Book (`js/10`): a cancelled bill's own lines stay on their own days (new helper `dbSaleLines`), and the reversal posts OUT on the cancel day as `sale-void-reversal`. Nothing on a closed day is rewritten, so no restatement entry. `dbVoidReversal` works the amount out from the same lines the Day Book already shows. `dbMovementDatesInRange` also walks cancelled bills.
+- GSTR-1 export (`js/03`): cancelled GST bills are listed with their number and date, value 0.00, new last column `Status` = Cancelled/Active. Month buttons count them. NEEDS A CA: how a cancelled invoice and number gap should appear in the filing.
+- Review fixes (bug-pattern reviewer): `cfDayTotals` in `js/01` now subtracts a cancelled bill's non-cash reversal from non-cash received (one small edit outside js/03 and js/10; not near P6's Edit Bill code); reversal modes are grouped ignoring upper/lower case. A reversal landing on an already-closed today is restated by the existing sweep (tested).
+- Tests: new `tests/pkg-void.test.js` (23). Four old tests in `tests/regression.test.js` assumed the owner deletes outright with no reason; they now expect the cancel flow (reason box answered). No other test changed.
+- Checks run in cloud (TZ=Asia/Kolkata): node --check on all js; regression 619 pass; karigar-v2 344; karigar-ledger-client 91; all pkg-*.test.js pass; backup-check, roundtrip, making-basis OK; unescaped-ids none; unquoted-args same style of list as before.
+- NOT run: `npm run test:e2e` (queued by coordinator), edge-functions test and checks scope/handlers/ids/css/loadorder (need sucrase/acorn, not installed in cloud), phone check 360/390 (the only UI change is a button label and a reason box that already existed), real click-through.
+- Not done on purpose: no screen lists cancelled bills yet (they are only in the data, the Day Book and the GSTR-1 file); a manager still cannot cancel a bill on a closed day (the server role check refuses it, so the client matches). Server role-check log mode: a manager's order unlink is not in its allow-list; watch the logs after deploy.
+- Rollback note: once a shop has a cancelled bill, going back to an older build would not read `voidedSales` and its reversal lines vanish from the Day Book.
+
+→ FOR COWORK: queue P5 in the wave-2 combined e2e (sale, Day Book, invoice numbers); ask a CA how cancelled invoices appear in GSTR-1.
+→ FOR TANISH: nothing to do until the e2e run; before selling, ask your CA about cancelled invoice numbers in GSTR-1.
+
+### 2026-12-04 (Lane 2 package P6 entry; number may clash after merges) - Claude Code (cloud session) - P6 advance + order hand-over (audit fixes 13 and 14). Branch `claude/project-thread-hndifr`, draft PR, NOT merged, NOT deployed
+
+- **Fix 13 (advance only from a real order):** the Sale form's "Advance already paid" box is now read-only and its "paid via" is locked (`index.html`). `buildSaleObj` no longer reads the box: it asks `trustedSaleAdvance()` (`js/04`), which reads the order being billed (`ordAdvance`, reversed payments left out). No order being billed = advance 0, whatever was typed or injected. Edit Bill (`js/01`) can lower an advance (a refunded one) but never raise it; the box carries a max and a hint. Advance receipts (`S.advanceReceipts`) are not read yet: P7 adds them to the same one function. Customer-screen open advances and customer ID left for P7.
+- **Fix 14 (booked rate + gold deposit carry over):** `convertToSale` (`js/04`) now (a) puts the order's `finalRate` on each gold line as `bookedRate`, and the bill locks that as the line's `lockedRate` (`customItemRate` in `js/02`); (b) puts `goldDeposit` + `goldPurity` into Old Gold by weight, valued at today's rate like the order form's own balance does. Picks I made: the booked rate is for the order's first gold line; a line of another purity keeps today's rate ratio to it; silver and plated lines use today's rate; changing a line's metal or purity drops its booked rate. Also fixed: the advance "paid via" now shows the order's real mode (it was always Cash).
+- **Tests:** new `tests/pkg-advance.test.js` (16 tests; 14 fail on old code). With `TZ=Asia/Kolkata`: regression 619, karigar 344 + 91, all `pkg-*` pass, node --check on all js, backup-check and roundtrip pass, scope/handlers/ids/css/loadorder differ from main only by line numbers and 3 fewer inline handlers on the removed advance input. Phone: Sale advance section rendered at 360px and 390px, no sideways scroll (login overlay stripped to see it).
+- **NOT verified:** `npm run test:e2e` (queued by coordinator, one at a time on 77c4aefe); a real order-to-bill click-through; real phone; agents `jewelos-bug-pattern-reviewer` / `jewelos-test-runner` not run in this cloud session. `pkg-role-allowlist.test.js` prints nothing here (ESM, exit 0), not mine. Decision for Tanish: booked-rate basis above (first gold line) is my pick; say if shops quote it on 24K instead.
+- -> FOR COWORK: queue e2e on 77c4aefe for P6 (sale, order hand-over). After it passes, wave 2 is P5 + P6 together.
+- -> FOR TANISH: merge after e2e passes. Try one order with a booked rate and gold deposit, then Deliver & Create Bill: bill should show booked rate on the gold line, deposit under Old Gold, advance locked.
+
 ### 2026-12-04 (number may clash after merges) - Claude Code (cloud session) - S2 (audit fix 20): staff list from the server, real sign-out, PIN per person. Branch `claude/project-thread-pthwpx`, draft PR, NOT merged, NOT deployed, NO migration
 
 - **Migration needed? No, for certain.** Users live as one JSON blob in `auth_store` (not a SQL table with columns). A PIN is two extra fields on the user record (`pinHash`, `pinSalt`), like `sessionVersion` and `mustResetPassword` already are. Nothing to run in the database.

@@ -1473,7 +1473,7 @@ function openEditBill(saleId){
     '<button class="split-add-btn" onclick="addEditPayRow()">+ Add payment mode</button>'+
     '<div class="form-grid" style="margin-top:10px;">'+
       '<div class="fg"><label>Old Gold Value (₹)</label><input id="eb-oldgold" type="number" value="'+(parseFloat(sale.oldGold&&sale.oldGold.value)||0)+'" oninput="calcEditTotal()" placeholder="0"/></div>'+
-      '<div class="fg"><label>Advance already paid (₹)</label><input id="eb-advance" type="number" value="'+(parseFloat(sale.prevAdvance&&sale.prevAdvance.amount)||0)+'" oninput="calcEditTotal()" placeholder="0"/></div>'+
+      '<div class="fg"><label>Advance already paid (₹)</label><input id="eb-advance" type="number" min="0" max="'+(parseFloat(sale.prevAdvance&&sale.prevAdvance.amount)||0)+'" value="'+(parseFloat(sale.prevAdvance&&sale.prevAdvance.amount)||0)+'" oninput="calcEditTotal()" placeholder="0"/><div style="font-size:11px;color:var(--text3);margin-top:3px;">From the order. It can be lowered, never raised.</div></div>'+
     '</div>';
   // Store split count
   pa.dataset.splits = existSplits.length;
@@ -1548,7 +1548,11 @@ function _applyEditBillForm(sale){
     var smode=(document.getElementById('ebsp-mode-'+sid)||{value:'Cash'}).value;
     if(samt>0){savedSplits.push({amount:samt,mode:smode});splitAdv+=samt;}
   }
-  var prevAdv=parseFloat((document.getElementById('eb-advance')||{value:0}).value)||0;
+  // P6 (audit fix 13): Edit Bill can lower an advance (a refunded one) but never
+  // raise it. An advance exists only if a real order or receipt created it.
+  var prevAdv=Math.max(0,parseFloat((document.getElementById('eb-advance')||{value:0}).value)||0);
+  var _prevAdvOld=parseFloat(sale.prevAdvance&&sale.prevAdvance.amount)||0;
+  if(prevAdv>_prevAdvOld) prevAdv=_prevAdvOld;
   var og=parseFloat((document.getElementById('eb-oldgold')||{value:0}).value)||0;
   sale.advance=splitAdv+prevAdv+og;
   sale.splitPayments=savedSplits;
@@ -2293,7 +2297,10 @@ function cfDayTotals(dateKey){
     };
   }
   var nonCashIn = 0;
-  dbAutoLines(dateKey).forEach(function(l){ if(l.nonCash && l.dir === 'in') nonCashIn = dbRound(nonCashIn + l.amount); });
+  dbAutoLines(dateKey).forEach(function(l){
+    if(l.nonCash && l.dir === 'in') nonCashIn = dbRound(nonCashIn + l.amount);
+    else if(l.nonCash && l.cat === 'sale-void-reversal') nonCashIn = dbRound(nonCashIn - l.amount);   // P5: a cancelled bill's UPI/card money is no longer received
+  });
   return { in: dbRound(autoT.in + manualT.in), out: dbRound(autoT.out + manualT.out), nonCashIn: nonCashIn };
 }
 

@@ -6692,6 +6692,7 @@ test('a deleted bill\'s invoice number is never issued or accepted again', funct
   a.safeConfirm = function(t, m, ok){ ok(); };
   a.saveToCloud = function(cb){ cb(null); };
   a.showCustHistory = function(){}; a.closeCustModal = function(){}; a.renderCustomers = function(){};
+  a.askReason = function(t, h, ok, cb){ cb('test reason'); };   // P5: every cancel asks for a reason
   a.S.sales = [{ id:'s9', invNo:'INV-009', customer:'C', items:[] }];
   a.deleteSale('s9');
   assert(a.S.sales.length === 0, 'the bill should be gone');
@@ -6884,6 +6885,7 @@ test('QA 3 Oct H4: deleting a bill is logged in the central audit trail', functi
   a.safeConfirm = function(t,m,ok){ ok(); };
   a.saveToCloud = function(cb){ cb(null); };
   a.showCustHistory = function(){}; a.closeCustModal = function(){}; a.renderCustomers = function(){};
+  a.askReason = function(t, h, ok, cb){ cb('test reason'); };   // P5: every cancel asks for a reason
   a.S.sales = [{ id:'s1', invNo:'INV-001', customer:'C', items:[], lockedGrand:5000, advance:5000 }];
   a.deleteSale('s1');
   var entry = a.S.auditLog && a.S.auditLog[0];
@@ -7836,7 +7838,7 @@ test('R26 C: staff can neither edit, refund, void, nor change rates; state is un
   assert(a.said.filter(function(m){ return /Staff accounts cannot|Only the owner can change rates/.test(m); }).length >= 5, 'each says why: ' + JSON.stringify(a.said));
 });
 
-test('R26 C: a manager voids with a required reason, not on a closed day; the owner deletes; the reason reaches the audit trail', function(){
+test('R26 C: a manager voids with a required reason, not on a closed day; the owner cancels too (P5), also with a reason; the reason reaches the audit trail', function(){
   var a = r26App('manager'); a.S.sales = [r26Sale()];
   a.prompt = function(){ return ''; }; a.deleteSale('s1');
   assert(a.S.sales.length === 1 && a.said.some(function(m){ return /reason is required/i.test(m); }), 'no reason, no void');
@@ -7850,7 +7852,9 @@ test('R26 C: a manager voids with a required reason, not on a closed day; the ow
   assert(b.S.sales.length === 1 && b.said.some(function(m){ return /closed day/.test(m); }), 'a manager cannot void a bill on a closed day');
   var o = r26App('owner'); o.S.sales = [r26Sale({ date:'2026-11-01T10:00:00.000Z' })];
   o.S.dayBook = JSON.parse(JSON.stringify(b.S.dayBook)); o.prompt = function(){ return ''; }; o.deleteSale('s1');
-  assert(o.S.sales.length === 0, 'the owner may, with no prompt');
+  assert(o.S.sales.length === 1 && !(o.S.voidedSales||[]).length, 'P5: the owner needs a reason too');
+  o.prompt = function(){ return 'owner reason'; }; o.deleteSale('s1');
+  assert(o.S.sales.length === 0 && o.S.voidedSales.length === 1, 'the owner may cancel a bill on a closed day, with a reason');
 });
 
 test('R26 C: a manager edit needs a reason and cannot touch a bill on a closed day', function(){
@@ -9265,6 +9269,7 @@ function sbApp(sale, products){
   a.SAAS.user = { id:'u1', name:'Owner', role:'owner' };
   a.isOwner = function(){ return true; }; a.isManager = function(){ return true; }; a.canEditBills = function(){ return true; };
   a.safeConfirm = function(t, m, ok){ ok(); };
+  a.askReason = function(t, h, ok, cb){ cb('test reason'); };   // P5: every cancel asks for a reason
   a.said = [];
   a.toast = function(m){ a.said.push(m); };
   a.renderTab = function(){}; a.saveCache = function(){}; a.renderCustomers = function(){}; a.showCustHistory = function(){}; a.closeCustModal = function(){};
