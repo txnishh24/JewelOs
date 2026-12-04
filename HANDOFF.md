@@ -81,6 +81,23 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-04 - Claude Code (Tanish's PC) - e2e for PR 36 (P1, one cash source)
+
+- PR 36 merged with main `2ac2af0`; `npm run test:e2e` on shop `77c4aefe`: 43/43 passed in 7.1 min, no retries. Not deployed. Phone check not done.
+
+→ FOR COWORK: nothing — FYI only
+
+### 2026-12-03 (Lane 2 package P1 entry; number may clash after merges) - Claude Code (cloud session) - P1 one cash source (audit fix 11): Dashboard and Reports cash now read the Day Book. Branch `claude/project-thread-2cfg74`, draft PR, NOT merged, NOT deployed
+
+- `calcCashFlow` (`js/01`) no longer works cash out by itself. It walks the days that moved money (`dbMovementDatesInRange`) and adds each day's Day Book In and Out (new `cfDayTotals`, same figures as `dbDayView`; a closed day uses its stored figures). Cash In and Net Cash on Dashboard and Reports now equal the Day Book for the same days. Purchases, order advances, karigar pay and typed debits count; an advance paid in an earlier month is no longer counted again on the bill date; renewal principal is no longer "girvi lent" (it follows the Day Book renewal rule).
+- Meaning change: "Total Collected" (cash + UPI + card) is now "Cash In" (cash only, as the Day Book). UPI/card shows beside it as `nonCashIn` on Reports. Return fields kept: `cashIn, cashOut (old gold), credit, girviOut, girviIn, refundsOut, expenses, netCash, capitalStuck`; added `cashOutTotal, nonCashIn`.
+- Files: `js/01` (calcCashFlow, cfDayTotals), plus label-only edits in `js/03` (Reports tile text) and `js/06` (Dashboard row label). New test `tests/pkg-one-cash-source.test.js` (10 tests, checks the sum against `dbDayView`; 6 of them fail on the old code).
+- Checked: regression 618/618, karigar-v2 344/344, karigar-ledger-client 91/91, pkg tests pass, syntax of all `js/*.js`, backup-check and roundtrip clean (run with `TZ=Asia/Kolkata`).
+- NOT verified: `npm run test:e2e` (cloud cannot), phone check at 360/390 (Reports "Cash In" tile now has an extra line), `edge-functions` test and the `checks/` scripts scope, handlers, ids, css, loadorder (cloud lacks `sucrase` and `acorn`, install blocked), real shop data. A staff login's Net Cash now includes purchase and karigar money (the Day Book shows staff the same total, folded).
+- Heads-up: speed. A month is fine; an all-time window (no from-date) walks every active day.
+- → FOR COWORK: after merge, include P1 in the wave-1 combined e2e run (Day Book + Reports specs); if a spec asserts the old "Total Collected" label or number, update it.
+- → FOR TANISH: merge when ready; nothing to deploy for this alone. After merge, Reports "Cash In" will not match the old "Total Collected" number (it now leaves out UPI/card): that is intended.
+
 ### 2026-12-03 (Lane 2 package P4 entry; number may clash after merges) - Claude Code (cloud session) - P4 (audit fix 18): finished karigar job -> "Add to stock" with its cost. Branch `claude/project-thread-sga1l4`, draft PR, not merged, not deployed.
 - What: on a CLOSED job the owner sees "Add to stock". It opens a sheet listing the finished pieces and one cost field (pre-filled: fine gold in the pieces + karigar's share + approved loss at today's 24K rate, plus the job's labour; owner can change it). Save creates one Stock row per physical piece (qty 1, never a multi-piece row), cost per gram = total cost / total gross weight, SKU `KJ-000N-1`, `-2`... (skips taken SKUs), a stock-movement line per piece, an audit line. Job is marked (`stockedAt`, `stockProducts`, `stockCostPaise`): second add is refused and Reopen is refused while pieces are in Stock.
 - Failed save: products, movements, counter, job marks and audit line are all put back (tested).

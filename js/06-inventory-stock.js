@@ -367,7 +367,7 @@ function renderDash(){
       '<div class="sbox sbox-g">'+
         '<div class="sbox-title">\ud83d\udcb0 Cash Flow \u2014 This Month</div>'+
         '<div style="display:grid;gap:6px;margin-top:8px;">'+
-          '<div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--text3);">Total Collected (all modes)</span><span style="font-weight:700;color:var(--success);">'+fmt(cfMonth.cashIn)+'</span></div>'+
+          '<div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--text3);">Cash In (same as Day Book)</span><span style="font-weight:700;color:var(--success);">'+fmt(cfMonth.cashIn)+'</span></div>'+
           '<div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--text3);">Cash Out (old gold)</span><span style="font-weight:700;color:var(--danger);">'+fmt(cfMonth.cashOut)+'</span></div>'+
           (!isStaff() ? ('<div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--text3);">Girvi Lent</span><span style="font-weight:700;color:var(--warning);">'+fmt(cfMonth.girviOut)+'</span></div>'+
           '<div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--text3);">Girvi Collected</span><span style="font-weight:700;color:var(--success);">'+fmt(cfMonth.girviIn)+'</span></div>') : '')+

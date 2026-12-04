@@ -2270,74 +2270,84 @@ function calcRefundAdj(sale, from, to){
 }
 
 // ── CASH FLOW ENGINE ─────────────────────────────────────────────────
-// Tracks every rupee in and out. Returns a snapshot for any date range.
+// One cash source (audit fix 11). Dashboard "Cash Flow" and Reports "Cash In" /
+// "Net Cash" are read from the Day Book, not worked out a second time, so all
+// three screens show the same rupees. Only the Day Book's own posting rules
+// (js/10 dbAutoLines + manual entries) decide what is cash and on which day.
+//
+// cfDayTotals(dateKey): the cash in / out of ONE day exactly as dbDayView shows
+// it. It does not call dbDayView, because that also works out the day's opening
+// balance (a walk through all history) and a month would be slow. A closed day
+// uses its stored figures, same as dbDayView, so a later restatement is counted
+// once, on the day its adjustment entry sits. tests/pkg-one-cash-source.test.js
+// checks this against dbDayView so the two cannot drift.
+function cfDayTotals(dateKey){
+  var closed = dbCloseFor(dateKey);
+  var autoT = dbAutoTotals(dateKey), manualT = dbManualTotals(dateKey);
+  if(closed){
+    var r0 = (closed.restatements && closed.restatements.length) ? closed.restatements[0] : null;
+    return {
+      in:  dbRound((r0 ? r0.prevIn  : closed.autoIn)  + closed.manualIn),
+      out: dbRound((r0 ? r0.prevOut : closed.autoOut) + closed.manualOut),
+      nonCashIn: 0
+    };
+  }
+  var nonCashIn = 0;
+  dbAutoLines(dateKey).forEach(function(l){ if(l.nonCash && l.dir === 'in') nonCashIn = dbRound(nonCashIn + l.amount); });
+  return { in: dbRound(autoT.in + manualT.in), out: dbRound(autoT.out + manualT.out), nonCashIn: nonCashIn };
+}
+
 function calcCashFlow(fromDate, toDate){
+  dbInit();   // S.dayBook must have its lists before the Day Book helpers below read it
   var from = fromDate ? new Date(fromDate) : new Date(0);
   var to   = toDate   ? new Date(toDate)   : new Date();
   to.setHours(23,59,59,999);
+  var _isKey = function(v){ return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v); };
+  var fromKey = _isKey(fromDate) ? fromDate : dbDayKey(from);
+  var toKey   = _isKey(toDate)   ? toDate   : dbDayKey(to);
+  var afterTo = new Date(to.getTime() + 24*3600*1000);   // first day after the window; dbMovementDatesInRange wants an exclusive end
 
-  var cashIn  = 0;  // actual cash/payment-instrument money received (excludes old-gold trade-in — see below)
-  var cashOut = 0;  // old-gold trade-in value taken in (informational — not a literal cash outflow)
-  var credit  = 0;  // credit given (pending balances)
-  var girviOut= 0;  // cash lent as girvi loans
-  var girviIn = 0;  // girvi repayments received
+  var cashIn = 0, cashOutTotal = 0, nonCashIn = 0;
+  var girviOut = 0, girviIn = 0, refundsOut = 0, expenses = 0;
 
-  // Sales cash flows
-  S.sales.forEach(function(s){
-    var d = new Date(s.date);
-    if(d < from || d > to) return;
-    var t = calcSaleTotals(s);
-    var ogv = (s.oldGold && s.oldGold.value) || 0;
-    // Old-gold trade-in is not a cash movement — no rupee note or bank
-    // transfer happens for that portion, the customer simply owes less
-    // because they handed over gold instead. Including it in "Cash In"
-    // overstated real money collected; it also isn't a genuine cash
-    // outflow, so it must not be subtracted from netCash as if it were.
-    cashIn += Math.max(0, t.adv - ogv);
-    credit += t.bal;
-    if(ogv > 0) cashOut += ogv; // kept for the "Cash Out (old gold)" display — trade-in value, not literal cash out
-  });
-
-  // Girvi loan flows
-  (S.girvi||[]).forEach(function(g){
-    if(g._deleted) return;   // Reports audit R-5: an archived (deleted) loan is left out, same as the Dashboard
-    var d = new Date(g.startDate||g.createdAt);
-    if(d >= from && d <= to){
-      girviOut += parseFloat(g.principal)||0;
-    }
-    (g.payments||[]).forEach(function(p){
-      var pd = new Date(p.date||p.ts);
-      // Same rule as the Day Book (C2): penalty/waiver are not cash, refund is cash out.
-      if(pd >= from && pd <= to && p.type !== 'penalty' && p.type !== 'waiver'){
-        girviIn += ((p.type === 'refund' || p.type === 'topup') ? -1 : 1) * (parseFloat(p.amount)||0);
+  // Only days where money actually moved (same walk the Day Book uses for its opening balance).
+  dbMovementDatesInRange(fromKey, dbDayKey(afterTo), true).forEach(function(k){
+    if(k > toKey) return;
+    var d = cfDayTotals(k);
+    cashIn += d.in; cashOutTotal += d.out; nonCashIn += d.nonCashIn;
+    // The breakdown below is informational (what the money was for); it is read from the same Day Book lines.
+    dbAutoLines(k).forEach(function(l){
+      if(l.unknown || l.nonCash) return;
+      if(l.src === 'girvi'){
+        if(l.cat === 'girvi-disbursement') girviOut += l.amount;                          // new loan handed out
+        else if(l.dir === 'in') girviIn += l.amount;                                      // repayment received
+        else if(l.dir === 'out') girviIn -= l.amount;                                     // refund / top-up given back: nets off what was collected
       }
+      if(l.cat === 'sale-refund' && l.dir === 'out') refundsOut += l.amount;
+    });
+    dbManualLines(k).forEach(function(e){
+      if(!e.nonCash && dbIsExpenseEntry(e)) expenses += e.amount;
     });
   });
+  cashIn = dbRound(cashIn); cashOutTotal = dbRound(cashOutTotal); nonCashIn = dbRound(nonCashIn);
 
-  // Day Book expenses (rent, salary...) are real cash out. QA P2-18: Net Cash
-  // left them out while the P&L subtracted them. Same "expense" group rule
-  // as calcDayBookExpenses; entries are dated by day key.
-  var expenses = 0, fromKey = dbDayKey(from), toKey = dbDayKey(to);
-  (S.dayBook && S.dayBook.entries || []).forEach(function(e){
-    if(!dbIsExpenseEntry(e)) return;
-    if(e.date < fromKey || e.date > toKey) return;
-    expenses = dbRound(expenses + e.amount);
+  // Credit given and old-gold trade-in are not cash movements, so they are not Day Book lines;
+  // they stay sale facts, shown for information only.
+  var credit = 0, oldGold = 0;
+  (S.sales||[]).forEach(function(s){
+    var d = new Date(s.date);
+    if(d < from || d > to) return;
+    credit += calcSaleTotals(s).bal;
+    oldGold += (s.oldGold && s.oldGold.value) || 0;
   });
 
-  // H2: a refund belongs to the date it was actually paid out, same rule as
-  // Day Book -- checked across every sale, not just ones made in this window,
-  // since a sale from an earlier window can be refunded inside this one.
-  var refundsOut = 0;
-  S.sales.forEach(function(s){
-    if(!s.refunds || !s.refunds.length) return;
-    refundsOut += calcRefundAdj(s, from, to).amount;
-  });
-
-  var netCash = cashIn + girviIn - girviOut - expenses - refundsOut; // old-gold trade-in excluded — not a real cash movement
+  var netCash = dbRound(cashIn - cashOutTotal);   // = the sum of every day's (In - Out) on the Day Book
   return {
     expenses: expenses,
-    cashIn:   cashIn,
-    cashOut:  cashOut,
+    cashIn:   cashIn,          // cash only, same as the Day Book's "Cash In" for these days
+    cashOutTotal: cashOutTotal,// cash only, same as the Day Book's "Cash Out"
+    nonCashIn: nonCashIn,      // UPI / card / bank money received (the Day Book lists it, but does not count it as cash)
+    cashOut:  oldGold,         // old-gold trade-in value taken in (informational, not a cash outflow)
     credit:   credit,
     girviOut: girviOut,
     girviIn:  girviIn,
