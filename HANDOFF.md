@@ -81,6 +81,14 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-04 (number may clash after merges) - Claude Code (cloud session) - Girvi renewal dated by India day, not UTC. Branch `claude/project-thread-glwpcn`, draft PR, NOT merged, NOT deployed
+
+- **What:** `confirmGirviRenewal` (`js/08-girvi-viewmode.js`) set the new loan's `startDate` from the UTC date. Between midnight and 5:30 am India time that is yesterday, so the Day Book (which reads the local day) missed the renewal's extra cash. Now uses `dbDayKey(new Date())`, the same local-day helper the rest of Girvi uses.
+- **Test:** new regression test fakes the clock to 2 am IST; fails before the fix, passes after. Run with `TZ=Asia/Kolkata`: regression 619 pass, karigar 344 + 91, pkg tests pass, backup-check and roundtrip pass.
+- **NOT verified:** `npm run test:e2e` (cloud cannot reach the live backend), real phone. Under `TZ=UTC` two older tests fail as before (they assume an IST clock).
+- -> FOR COWORK: PC e2e run needed before merge if the rule requires it (one run at a time on shop 77c4aefe).
+- -> FOR TANISH: merge when e2e passes. No deploy needed urgently; next batch picks it up.
+
 ### 2026-12-03 (Lane 2 package S1 entry; number may clash after merges) - Claude Code (cloud session) - S1 server role list (fix 19, code only). Branch `claude/r36-role-check`, draft PR, NOT merged, NOT deployed
 
 - **What:** `supabase/functions/store-proxy/role-check.ts` now also guards `voidedSales` and `advanceReceipts` (P0's keys). `voidedSales`: staff add nothing; a manager adds a record only for a bill that leaves `sales` in the same save, with the same invoice number; stored records are never removed or edited. `advanceReceipts`: staff and manager may add a receipt with a real amount above zero; a reversal receipt is manager only; stored receipts are never removed or edited. Missing key = empty list (old phones). Owner is unchanged.
