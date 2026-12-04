@@ -81,6 +81,16 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-05 - Claude Code (local) - e2e rerun after test sign-in fix: 42/43. PR 41 NOT merged
+
+- Test files only: `unlockPinIfAsked()` in `tests/e2e/fixtures/testShop.js`, used by `login()` and auth spec 3. No app code changed.
+- Full run: 42 passed, 1 failed (edit bill, "clearing Old Gold to 0": the "Bill updated & saved" message did not appear within 10 s; page still showed "Saving..."). All auth and session-restore specs passed.
+- That test alone: failed once, then passed once. A traced copy showed the save succeed (PUT 200) in 3.6 to 6.1 s. Likely a slow save on the large test shop (inferred).
+- NOT verified: a clean 43/43, old live client sign-in, real phone. Site not deployed.
+
+-> FOR COWORK: hold the site deploy until Tanish decides on the one flaky test.
+-> FOR TANISH: say whether to merge PR 41 at 42/43, or rerun for a clean 43/43 first.
+
 ### 2026-12-05 - Claude Code (local) - e2e on merged main `322ba94`: 5 passed, 38 FAILED
 
 - One run, shop `77c4aefe`, gateway v14. Passed: all 5 auth specs. Failed: all 38 after them, including all 4 session-restore specs.

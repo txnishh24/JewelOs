@@ -23,7 +23,7 @@
 // fix when a spec fails.
 
 const { test, expect } = require('@playwright/test');
-const { shop } = require('./fixtures/testShop');
+const { shop, unlockPinIfAsked } = require('./fixtures/testShop');
 
 test.describe('auth', () => {
   test('shows the login form when signed out', async ({ page }) => {
@@ -53,6 +53,7 @@ test.describe('auth', () => {
     // Sign Out moved off the dashboard into Settings -> Account (UI/UX
     // audit, 15 Oct, Phase 1) -- the shop name appearing in the header is
     // the dashboard-reached signal now.
+    await unlockPinIfAsked(page);
     await expect(page.getByText(shop.name)).toBeVisible({ timeout: 15000 });
   });
 
