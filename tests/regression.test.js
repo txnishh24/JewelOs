@@ -9194,6 +9194,31 @@ test('G2: a renewal moves no cash. Only extra money handed over at renewal reach
     else assert(outs.length === 1 && outs[0].dir === 'out' && !outs[0].nonCash && outs[0].amount === extra, 'only the extra ' + extra + ' is cash out, got ' + JSON.stringify(outs));
   });
 });
+test('G2: a renewal done at 2 am India time is dated today, so its extra cash shows in today\'s Day Book', function(){
+  var a = girviPilotApp('owner');
+  a.S.girvi = [{ id:'g1', grvNo:'GRV-0001', status:'active', principal:50000, interestRate:2, rateType:'monthly', compound:false, duration:3,
+    disburseMode:'Cash', startDate:'2026-09-01', ledger:[], payments:[] }];
+  var owed = Math.round(a.girviOutstanding(a.S.girvi[0]));
+  a.getNextCounter = function(n, cb){ cb(null, 900); };
+  a.openGirviRenewalModal('g1');
+  var _get = a.document.getElementById;
+  a.document.getElementById = function(id){
+    if(id === 'grn-principal') return { value:String(owed + 5000) };
+    if(id === 'grn-rate') return { value:'2' }; if(id === 'grn-duration') return { value:'3' }; if(id === 'grn-ratetype') return { value:'monthly' };
+    return _get(id);
+  };
+  // 02:00 on 5 Dec in India is 20:30 on 4 Dec in UTC. Needs TZ=Asia/Kolkata (see how the suite is run).
+  var RealDate = a.Date, fixed = new RealDate('2026-12-04T20:30:00Z').getTime();
+  function FakeDate(x){ return arguments.length ? new RealDate(x) : new RealDate(fixed); }
+  FakeDate.now = function(){ return fixed; }; FakeDate.prototype = RealDate.prototype; FakeDate.UTC = RealDate.UTC; FakeDate.parse = RealDate.parse;
+  a.Date = FakeDate;
+  try { a.confirmGirviRenewal(); } finally { a.Date = RealDate; }
+  var localDay = new RealDate(fixed); var want = localDay.getFullYear() + '-' + String(localDay.getMonth()+1).padStart(2,'0') + '-' + String(localDay.getDate()).padStart(2,'0');
+  var nl = a.S.girvi[1];
+  assert(nl.startDate === want, 'renewal must be dated the local day ' + want + ', got ' + nl.startDate);
+  var outs = a.dbAutoLines(want).filter(function(l){ return l.src === 'girvi' && l.cat === 'girvi-disbursement' && l.srcId === nl.id; });
+  assert(outs.length === 1 && outs[0].amount === 5000, 'the extra 5000 must show in that day\'s Day Book, got ' + JSON.stringify(outs));
+});
 test('G3: financier interest stops on the day the loan closed', function(){
   var day = function(n){ return new Date(Date.now() - n*86400000).toISOString().slice(0,10); };
   var g = { id:'g1', principal:100000, interestRate:2, rateType:'monthly', startDate:day(400), status:'closed',

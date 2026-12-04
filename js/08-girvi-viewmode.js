@@ -1071,7 +1071,9 @@ function confirmGirviRenewal(){
   newG._seq=newSeq;
   newG.grvNo=grvNo;
   newG.createdAt=ts;
-  newG.startDate=ts.slice(0,10);
+  // Local day (not UTC): between midnight and 5:30 am IST the UTC date is yesterday,
+  // which dropped the renewal's extra cash from today's Day Book.
+  newG.startDate=dbDayKey(new Date());
   newG.principal=Math.round(newPrincipal);
   newG.interestRate=newRate;
   newG.rateType=newRateType;
