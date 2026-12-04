@@ -81,6 +81,15 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-04 (Lane 2 package P6 entry; number may clash after merges) - Claude Code (cloud session) - P6 advance + order hand-over (audit fixes 13 and 14). Branch `claude/project-thread-hndifr`, draft PR, NOT merged, NOT deployed
+
+- **Fix 13 (advance only from a real order):** the Sale form's "Advance already paid" box is now read-only and its "paid via" is locked (`index.html`). `buildSaleObj` no longer reads the box: it asks `trustedSaleAdvance()` (`js/04`), which reads the order being billed (`ordAdvance`, reversed payments left out). No order being billed = advance 0, whatever was typed or injected. Edit Bill (`js/01`) can lower an advance (a refunded one) but never raise it; the box carries a max and a hint. Advance receipts (`S.advanceReceipts`) are not read yet: P7 adds them to the same one function. Customer-screen open advances and customer ID left for P7.
+- **Fix 14 (booked rate + gold deposit carry over):** `convertToSale` (`js/04`) now (a) puts the order's `finalRate` on each gold line as `bookedRate`, and the bill locks that as the line's `lockedRate` (`customItemRate` in `js/02`); (b) puts `goldDeposit` + `goldPurity` into Old Gold by weight, valued at today's rate like the order form's own balance does. Picks I made: the booked rate is for the order's first gold line; a line of another purity keeps today's rate ratio to it; silver and plated lines use today's rate; changing a line's metal or purity drops its booked rate. Also fixed: the advance "paid via" now shows the order's real mode (it was always Cash).
+- **Tests:** new `tests/pkg-advance.test.js` (16 tests; 14 fail on old code). With `TZ=Asia/Kolkata`: regression 619, karigar 344 + 91, all `pkg-*` pass, node --check on all js, backup-check and roundtrip pass, scope/handlers/ids/css/loadorder differ from main only by line numbers and 3 fewer inline handlers on the removed advance input. Phone: Sale advance section rendered at 360px and 390px, no sideways scroll (login overlay stripped to see it).
+- **NOT verified:** `npm run test:e2e` (queued by coordinator, one at a time on 77c4aefe); a real order-to-bill click-through; real phone; agents `jewelos-bug-pattern-reviewer` / `jewelos-test-runner` not run in this cloud session. `pkg-role-allowlist.test.js` prints nothing here (ESM, exit 0), not mine. Decision for Tanish: booked-rate basis above (first gold line) is my pick; say if shops quote it on 24K instead.
+- -> FOR COWORK: queue e2e on 77c4aefe for P6 (sale, order hand-over). After it passes, wave 2 is P5 + P6 together.
+- -> FOR TANISH: merge after e2e passes. Try one order with a booked rate and gold deposit, then Deliver & Create Bill: bill should show booked rate on the gold line, deposit under Old Gold, advance locked.
+
 ### 2026-12-04 - Claude Code (Tanish's PC) - e2e for PR 37 (Girvi renewal date) = combined wave-1 e2e
 
 - PR 37 merged with main `417c4a8` (PRs 31-36); `npm run test:e2e` on shop `77c4aefe`: 43/43 passed in 8.9 min, no retries. This is also the combined wave-1 e2e. Merged to main under Tanish's standing order. Not deployed.

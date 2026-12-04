@@ -45,6 +45,14 @@ function migrateLockRates(){
   if(dirty) saveToCloud(function(err){ if(err) console.warn('[JewelOS] Background refresh save failed:', err); });
 }
 
+// P6 (audit fix 14): a custom line that came from an order may carry the gold
+// rate the customer booked. Anything else is priced at today's rate.
+function customItemRate(item){
+  var b=parseFloat(item&&item.bookedRate)||0;
+  if(b>0 && (item.metal||'gold')==='gold') return b;
+  return getRate(item.metal||'gold',item.purity||'22K');
+}
+
 function calcSaleTotals(sale){
   var gv=0,mc=0,dc=0;
   (sale.items||[]).forEach(function(i){
@@ -1247,6 +1255,14 @@ function adjustBalanceToDiscount(){
   for(var i=0; i<3 && _saleAdjBal > 0; i++){ d.value = Math.round(((parseFloat(d.value)||0) + _saleAdjBal / (1 + _saleAdjGst/100)) * 100) / 100; updateSum(); }
   toast(fmt(applied)+' adjusted as discount');
 }
+// P6 (audit fix 13): what the form shows as "advance already paid" is the order's
+// real advance (or 0). The read-only box is re-synced here so it can never drift.
+function saleFormAdvance(){
+  var a=(typeof trustedSaleAdvance==='function') ? trustedSaleAdvance().amount : 0;
+  var el=document.getElementById('s-prev-advance');
+  if(el && (parseFloat(el.value)||0)!==a) el.value=a;
+  return a;
+}
 function updateSum(){
   var gv=0,mc=0,dc=0;
   if(UI.saleMode==='custom'){
@@ -1262,7 +1278,7 @@ function updateSum(){
       if(mkEl)item.making=parseFloat(mkEl.value)||0;
       if(scEl)item.stoneCharges=parseFloat(scEl.value)||0;
       var net=calcNetGold(item);
-      var rate=getRate(item.metal||'gold',item.purity||'22K');
+      var rate=customItemRate(item);
       // Metal is valued on net weight; making is charged on gross.
       gv+=rate*net; mc+=(parseFloat(item.making)||0)*(parseFloat(item.grossWt)||0); dc+=parseFloat(item.stoneCharges)||0;
     });
@@ -1332,14 +1348,14 @@ function updateSum(){
   // R30 C2: the first payment row starts as "Cash, the whole amount due" and follows the total until the user types in it.
   var _r0 = (typeof splitRows!=='undefined') ? splitRows[0] : null;
   if(_r0 && _r0.auto && splitRows.length===1){
-    _r0.amount = Math.max(0, Math.round(grand - ogVal - Math.max(0, parseFloat((document.getElementById('s-prev-advance')||{value:0}).value)||0)));
+    _r0.amount = Math.max(0, Math.round(grand - ogVal - saleFormAdvance()));
     var _i0 = document.querySelector('#split-payments-wrap .split-pay-row input');
     if(_i0 && document.activeElement !== _i0) _i0.value = _r0.amount>0 ? _r0.amount : '';
   }
   // Sync split total to legacy hidden field before reading
   if(typeof getSplitTotal==='function'){ var st=getSplitTotal(); var sa=document.getElementById('s-advance'); if(sa) sa.value=st; }
   // Prev advance
-  var prevAdv = Math.max(0, parseFloat((document.getElementById('s-prev-advance')||{value:0}).value)||0);
+  var prevAdv = saleFormAdvance();
 
   // Now paying — sum all split payment rows
   var nowPay  = (typeof getSplitTotal==='function') ? getSplitTotal() : Math.max(0,parseFloat((document.getElementById('s-advance')||{value:0}).value)||0);
@@ -1484,7 +1500,7 @@ function buildSaleObj(){
     });
     saleItems=customSaleItems.filter(function(x){return x.name&&(parseFloat(x.grossWt)||0)>0;}).map(function(item){
       var net=calcNetGold(item);
-      var lockedRate=getRate(item.metal||'gold',item.purity||'22K');
+      var lockedRate=customItemRate(item);
       var k24Rate=getRate(item.metal||'gold','24K');
       // Each stage locks its own karigarRate the same way lockedRate is
       // locked, one line up -- karigarCostOf() (01-sync-core.js) prefers this
@@ -1586,8 +1602,10 @@ function buildSaleObj(){
     ogValB  = ogValOvB>0 ? ogValOvB : ogCalcValue(ogWtB, ogPurB);
     ogDedB  = ogDeductPct();
   }
-  var prevAdvB= Math.max(0,parseFloat((document.getElementById('s-prev-advance')||{value:0}).value)||0);
-  var prevAdvModeB = (document.getElementById('s-prev-advance-mode')||{value:'Cash'}).value;
+  // P6 (audit fix 13): the advance comes from the order being billed, never from the typed field.
+  var _advSrc = (typeof trustedSaleAdvance==='function') ? trustedSaleAdvance() : {amount:0,mode:'Cash'};
+  var prevAdvB= _advSrc.amount;
+  var prevAdvModeB = _advSrc.mode;
   var nowPayB = (typeof getSplitTotal==='function') ? getSplitTotal() : Math.max(0,parseFloat((document.getElementById('s-advance')||{value:0}).value)||0);
   var nowPayModeB = (splitRows&&splitRows[0]) ? splitRows[0].mode : ((document.getElementById('s-pay')||{value:'Cash'}).value);
   var splitPaymentsB = (typeof splitRows!=='undefined') ? splitRows.filter(function(r){return (parseFloat(r.amount)||0)>0;}).map(function(r){return {amount:parseFloat(r.amount)||0,mode:r.mode};}) : [];
@@ -2129,13 +2147,13 @@ function buildCustomItemCard(i){
   var mf=document.createElement('div'); mf.className='fg'; mf.innerHTML='<label>Metal</label>';
   var ms=document.createElement('select'); ms.id='csi-metal-'+i;
   ['gold','silver'].forEach(function(m){var o=document.createElement('option');o.value=m;o.textContent=m.charAt(0).toUpperCase()+m.slice(1);if((item.metal||'gold')===m)o.selected=true;ms.appendChild(o);});
-  (function(idx){ms.onchange=function(){customSaleItems[idx].metal=this.value;customSaleItems[idx].purity=this.value==='gold'?'22K':'925 Sterling';var ps=document.getElementById('csi-purity-'+idx);if(ps){var pl=this.value==='gold'?GPUR:SPUR;ps.innerHTML='';pl.forEach(function(p){var o=document.createElement('option');o.value=p;o.textContent=p;if(p===customSaleItems[idx].purity)o.selected=true;ps.appendChild(o);});}refreshCustomItemDisplay(idx,customSaleItems[idx]);updateSum();};})(i);
+  (function(idx){ms.onchange=function(){customSaleItems[idx].metal=this.value;customSaleItems[idx].bookedRate=0;customSaleItems[idx].purity=this.value==='gold'?'22K':'925 Sterling';var ps=document.getElementById('csi-purity-'+idx);if(ps){var pl=this.value==='gold'?GPUR:SPUR;ps.innerHTML='';pl.forEach(function(p){var o=document.createElement('option');o.value=p;o.textContent=p;if(p===customSaleItems[idx].purity)o.selected=true;ps.appendChild(o);});}refreshCustomItemDisplay(idx,customSaleItems[idx]);updateSum();};})(i);
   mf.appendChild(ms); grid.appendChild(mf);
   // Purity
   var pf=document.createElement('div'); pf.className='fg'; pf.innerHTML='<label>Purity</label>';
   var ps=document.createElement('select'); ps.id='csi-purity-'+i;
   ((item.metal||'gold')==='silver'?SPUR:GPUR).forEach(function(p){var o=document.createElement('option');o.value=p;o.textContent=p;if((item.purity||'22K')===p)o.selected=true;ps.appendChild(o);});
-  (function(idx){ps.onchange=function(){customSaleItems[idx].purity=this.value;refreshCustomItemDisplay(idx,customSaleItems[idx]);updateSum();};})(i);
+  (function(idx){ps.onchange=function(){customSaleItems[idx].purity=this.value;customSaleItems[idx].bookedRate=0;refreshCustomItemDisplay(idx,customSaleItems[idx]);updateSum();};})(i);
   pf.appendChild(ps); grid.appendChild(pf);
   // Gross weight — text input to allow free decimal typing
   var gwf=document.createElement('div'); gwf.className='fg'; gwf.innerHTML='<label>Gross Weight (g)</label>';
@@ -2191,7 +2209,7 @@ function refreshCustomItemDisplay(i,item){
   var beads=parseFloat(item.blackBeads)||0;
   var diaWt=parseFloat(item.diamond)||0;
   var net=Math.max(0,gross-beads-diaWt);
-  var rate=getRate(item.metal||'gold',item.purity||'22K');
+  var rate=customItemRate(item);
   var mkAmt=(parseFloat(item.making)||0)*gross;   // making is charged on gross weight
   var scAmt=parseFloat(item.stoneCharges)||0;
   var gvAmt=rate*net;
@@ -2211,7 +2229,7 @@ function refreshCustomItemDisplay(i,item){
     if(gross>0){
       ltDiv.style.cssText='margin-top:10px;background:rgba(179,146,87,0.06);border:1px solid rgba(179,146,87,0.2);border-radius:var(--radius);padding:10px 12px;';
       ltDiv.innerHTML=
-        '<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text2);margin-bottom:3px;"><span>Gold value ('+escHtml(item.purity)+' \u00d7 '+fmtW(net)+')</span><span>'+fmt(gvAmt)+'</span></div>'+
+        '<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text2);margin-bottom:3px;"><span>Gold value ('+escHtml(item.purity)+' \u00d7 '+fmtW(net)+(item.bookedRate>0?', booked '+fmt(rate)+'/g':'')+')</span><span>'+fmt(gvAmt)+'</span></div>'+
         (mkAmt>0?'<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text2);margin-bottom:3px;"><span>Making ('+fmt(parseFloat(item.making)||0)+'/g)</span><span>'+fmt(mkAmt)+'</span></div>':'')+
         (scAmt>0?'<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text2);margin-bottom:3px;"><span>Stone / Diamond</span><span>'+fmt(scAmt)+'</span></div>':'')+
         '<div style="display:flex;justify-content:space-between;font-size:14px;font-weight:700;color:var(--gold-dark);border-top:1px solid rgba(179,146,87,0.2);padding-top:6px;margin-top:4px;"><span>Item Total</span><span>'+fmt(lineTotal)+'</span></div>';
