@@ -81,6 +81,17 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-05 - Claude Code (local) - auth-gateway deployed (v13 to v14) from PR 38; PR 38 merged. Site NOT redeployed
+
+- Tanish's word: "Merge and deploy auth gateway". Only `auth-gateway` deployed (project `uluzuwomwqsqxtejgzmf`). `store-proxy` still v19, `razorpay-webhook` still v4. No migration, no site deploy, no key change, `ROLE_CHECK_MODE` untouched.
+- Before deploy, live v13 matched main apart from comment lines. Rollback: redeploy `supabase/functions/auth-gateway/index.ts` from commit `adc3d1d`.
+- Probes with fake tokens: list-staff, set-pin, reset-pin 401; sign-out 200 `ok`; unknown route 404; login with empty body 400; preflight 200 for the live origin.
+- check.bat on PR 38 + main: regression 619, karigar 344 + 91, edge-functions 94, pkg-staff 12, other pkg tests pass, 0 failed; backup-check and roundtrip OK.
+- NOT verified: e2e (still to run on merged main, shop 77c4aefe), sign-in from the old live client, real PIN flow, real phone.
+
+-> FOR COWORK: after the e2e result, plan the site deploy so the staff list and PIN per person reach shops.
+-> FOR TANISH: sign in once on your phone on the live app and say if it fails.
+
 ### 2026-12-05 - Claude Code (local) - Wave 2 combined e2e: PR 40 + PR 39
 
 - PR 40 (`273a982`) and PR 39 (`de3f50a`) merged on top of main `3d8e902` in a temp worktree (merge commit `bc873dd`). Only conflict: HANDOFF.md, both entries kept.
@@ -113,6 +124,17 @@ or re-add tier UI.
 - **NOT verified:** `npm run test:e2e` (queued by coordinator, one at a time on 77c4aefe); a real order-to-bill click-through; real phone; agents `jewelos-bug-pattern-reviewer` / `jewelos-test-runner` not run in this cloud session. `pkg-role-allowlist.test.js` prints nothing here (ESM, exit 0), not mine. Decision for Tanish: booked-rate basis above (first gold line) is my pick; say if shops quote it on 24K instead.
 - -> FOR COWORK: queue e2e on 77c4aefe for P6 (sale, order hand-over). After it passes, wave 2 is P5 + P6 together.
 - -> FOR TANISH: merge after e2e passes. Try one order with a booked rate and gold deposit, then Deliver & Create Bill: bill should show booked rate on the gold line, deposit under Old Gold, advance locked.
+
+### 2026-12-04 (number may clash after merges) - Claude Code (cloud session) - S2 (audit fix 20): staff list from the server, real sign-out, PIN per person. Branch `claude/project-thread-pthwpx`, draft PR, NOT merged, NOT deployed, NO migration
+
+- **Migration needed? No, for certain.** Users live as one JSON blob in `auth_store` (not a SQL table with columns). A PIN is two extra fields on the user record (`pinHash`, `pinSalt`), like `sessionVersion` and `mustResetPassword` already are. Nothing to run in the database.
+- **Server (`auth-gateway`, NEEDS Tanish's deploy):** four new routes. `list-staff` (owner/manager: whole team of own shop; others: only themselves; never returns hashes). `sign-out` (bumps `sessionVersion`, so the login stops working on `store-proxy` too; it ends that person's login on ALL their phones). `set-pin` (own PIN only, stored as the phone's salt + SHA-256 hash, the PIN itself never reaches the server). `reset-pin` (owner only, own shop only). `login` now also returns `pin` for that person (null = none). Old client + new server and new client + old server both keep working (a missing `pin` field leaves the phone's PIN untouched).
+- **Client (`js/05` only; the staff screen is drawn there, `js/07` not needed):** Settings team list comes from `list-staff` (saved copy while offline, with a note), shows "PIN set / No PIN yet", owner gets Reset PIN + Remove. Sign Out calls the server (fire and forget, keepalive) then wipes the phone as before. On sign-in the person's own PIN replaces the phone's; a person with no PIN gets none inherited (the owner's old phone PIN is adopted for the owner once, then saved to the account). Sign-out and forced sign-out wipe the phone's PIN keys. `_doSetPin` (js/04) is wrapped from js/05 so a new PIN is saved to the account; no js/04 edit.
+- **Tests:** new `tests/pkg-staff.test.js` (12, real auth-gateway on the fake DB). Under `TZ=Asia/Kolkata`: regression 619, edge-functions 94, pkg tests all pass, karigar 344 + 91, backup-check and roundtrip pass. Phone check of the staff list at 360 and 390 px with sample rows: no sideways scroll.
+- **NOT verified:** `npm run test:e2e` (login and session restore: queued on the PC after deploy), real phone, real sign-in with the PIN screen, the live server (routes never ran against Supabase), AST checks scope/handlers/ids/css/loadorder (no `acorn` in cloud), sql-*.mjs tests. Known gap: a PIN set while offline reaches the account only at the next PIN change; sign-out wipes the phone copy, so that person sets it once more.
+- **Not done on purpose:** no deploy, `ROLE_CHECK_MODE` untouched, no store-proxy edit, no password or user created.
+- -> FOR COWORK: after Tanish deploys `auth-gateway`, ask for a PC e2e run (login + session restore) on shop 77c4aefe, one run at a time.
+- -> FOR TANISH: merge only after e2e. Deploy `auth-gateway` (needs your yes) before the new client goes live, or the team list falls back to the saved copy and PIN stays per phone. Sign-out now ends your login on every phone you use.
 
 ### 2026-12-04 - Claude Code (Tanish's PC) - e2e for PR 37 (Girvi renewal date) = combined wave-1 e2e
 

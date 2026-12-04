@@ -33,6 +33,10 @@
 //   /auth-gateway/update-shop            { sessionToken, name?, city?, phone?, gstin?, locale? }
 //   /auth-gateway/add-staff              { sessionToken, name, email }
 //   /auth-gateway/remove-staff           { sessionToken, staffUserId }
+//   /auth-gateway/list-staff             { sessionToken } -- owner/manager: whole shop team; anyone else: only themselves
+//   /auth-gateway/sign-out               { sessionToken } -- ends every session of this person (bumps sessionVersion)
+//   /auth-gateway/set-pin                { sessionToken, pinHash, pinSalt } -- this person's own device PIN (hash made on the phone)
+//   /auth-gateway/reset-pin              { sessionToken, staffUserId } -- owner clears a team member's PIN
 //   /auth-gateway/request-password-reset { email }
 //   /auth-gateway/reset-password         { email, code, newPassword }
 //   /auth-gateway/email-status           {} -- operator diagnostics, no account data (see below)
@@ -310,10 +314,21 @@ function hasMarkup(...values: unknown[]) {
   return values.some((v) => typeof v === "string" && /[<>]/.test(v));
 }
 
+// Never hands back the password hash/salt or the PIN hash/salt. `hasPin` tells the
+// owner's staff list who has set a PIN, without exposing anything checkable.
 function sanitizeUser(u: Record<string, unknown>) {
-  const { passwordHash: _ph, salt: _s, ...safe } = u;
-  return safe;
+  const { passwordHash: _ph, salt: _s, pinHash: _pn, pinSalt: _ps, ...safe } = u;
+  return { ...safe, hasPin: !!u.pinHash };
 }
+
+// A person's own PIN record, for their own device only (login response). The PIN is
+// a lock on the phone, checked offline; it is a short SHA-256 hash made on the
+// phone, so this server never sees the PIN itself. null = this person has no PIN.
+function ownPin(u: Record<string, unknown>) {
+  return u.pinHash && u.pinSalt ? { hash: String(u.pinHash), salt: String(u.pinSalt) } : null;
+}
+const PIN_HASH_RE = /^s1:[0-9a-f]{64}$/;
+const PIN_SALT_RE = /^[0-9a-f]{32}$/;
 
 // ── Password reset helpers ──────────────────────────────────────────
 async function sha256Hex(str: string) {
@@ -444,7 +459,7 @@ Deno.serve(async (req) => {
     });
 
     const deviceToken = await signDeviceToken(email, did || crypto.randomUUID());
-    return json({ sessionToken: token, deviceToken, user: sanitizeUser(user), shop }, 200, origin);
+    return json({ sessionToken: token, deviceToken, user: sanitizeUser(user), shop, pin: ownPin(user) }, 200, origin);
   }
 
   // ── SIGNUP ─────────────────────────────────────────────────────────
@@ -659,6 +674,81 @@ Deno.serve(async (req) => {
       if (target.shopId !== session.shopId) return { res: json({ error: "That user does not belong to your shop" }, 403, origin) };
       if (target.id === session.userId) return { res: json({ error: "You cannot remove yourself" }, 400, origin) };
       return { next: users.filter((u) => u.id !== staffUserId), res: json({ ok: true }, 200, origin) };
+    });
+  }
+
+  // ── LIST STAFF (the server's own roster, not a device cache) ───────
+  // Owner and manager see the whole team of their shop; everyone else sees
+  // only themselves. Never returns password or PIN hashes (sanitizeUser).
+  if (route === "list-staff") {
+    const session = await verifySession(String(body.sessionToken || ""));
+    if (!session) return json({ error: "Session expired — please sign in again" }, 401, origin);
+    const users = (await getBlob(supabase, "users")) as Record<string, unknown>[];
+    const me = users.find((u) => u.id === session.userId);
+    if (!me || me.shopId !== session.shopId || ver(me.sessionVersion) !== ver(session.sessionVersion)) {
+      return json({ error: ACCESS_CHANGED }, 401, origin);
+    }
+    const team = (me.role === "owner" || me.role === "manager")
+      ? users.filter((u) => u.shopId === session.shopId)
+      : [me];
+    return json({ ok: true, users: team.map(sanitizeUser) }, 200, origin);
+  }
+
+  // ── SIGN OUT (real: the token stops working, not only the phone's copy) ──
+  // Bumping sessionVersion makes every token this person holds fail the same
+  // check that already protects change-password (here and in store-proxy). So it
+  // signs this person out of ALL their devices. Idempotent: an already-stale
+  // token answers ok, since the goal (that token is dead) is already true.
+  if (route === "sign-out") {
+    const session = await verifySession(String(body.sessionToken || ""));
+    if (!session) return json({ ok: true }, 200, origin);
+    return mutateBlob(supabase, "users", `auth-gateway:sign-out:${session.userId}`, (fresh) => {
+      const i = fresh.findIndex((u) => u.id === session.userId);
+      if (i === -1 || fresh[i].shopId !== session.shopId || ver(fresh[i].sessionVersion) !== ver(session.sessionVersion)) {
+        return { res: json({ ok: true }, 200, origin) };
+      }
+      fresh[i] = { ...fresh[i], sessionVersion: ver(fresh[i].sessionVersion) + 1 };
+      return { next: fresh, res: json({ ok: true }, 200, origin) };
+    });
+  }
+
+  // ── SET PIN (own PIN only) ──────────────────────────────────────────
+  // The phone hashes the PIN (salt + SHA-256, as it always did) and sends only
+  // the hash. Stored on the person's own user record, so the PIN follows them
+  // to any phone they sign in on and a shared shop phone no longer shares one PIN.
+  if (route === "set-pin") {
+    const session = await verifySession(String(body.sessionToken || ""));
+    if (!session) return json({ error: "Session expired — please sign in again" }, 401, origin);
+    const pinHash = String(body.pinHash || "");
+    const pinSalt = String(body.pinSalt || "");
+    if (!PIN_HASH_RE.test(pinHash) || !PIN_SALT_RE.test(pinSalt)) return json({ error: "Invalid PIN data" }, 400, origin);
+    return mutateBlob(supabase, "users", `auth-gateway:set-pin:${session.userId}`, (fresh) => {
+      const i = fresh.findIndex((u) => u.id === session.userId);
+      if (i === -1 || fresh[i].shopId !== session.shopId || ver(fresh[i].sessionVersion) !== ver(session.sessionVersion)) {
+        return { res: json({ error: ACCESS_CHANGED }, 401, origin) };
+      }
+      fresh[i] = { ...fresh[i], pinHash, pinSalt };
+      return { next: fresh, res: json({ ok: true }, 200, origin) };
+    });
+  }
+
+  // ── RESET PIN (owner clears a team member's PIN; they set a new one at next sign-in) ──
+  if (route === "reset-pin") {
+    const session = await verifySession(String(body.sessionToken || ""));
+    if (!session) return json({ error: "Session expired — please sign in again" }, 401, origin);
+    const staffUserId = String(body.staffUserId || "");
+    return mutateBlob(supabase, "users", `auth-gateway:reset-pin:${session.userId}`, (fresh) => {
+      const me = fresh.find((u) => u.id === session.userId);
+      if (!me || me.shopId !== session.shopId || ver(me.sessionVersion) !== ver(session.sessionVersion)) {
+        return { res: json({ error: ACCESS_CHANGED }, 401, origin) };
+      }
+      if (me.role !== "owner") return { res: json({ error: "Only the shop owner can reset a PIN" }, 403, origin) };
+      const i = fresh.findIndex((u) => u.id === staffUserId);
+      if (i === -1) return { res: json({ error: "User not found" }, 404, origin) };
+      if (fresh[i].shopId !== session.shopId) return { res: json({ error: "That user does not belong to your shop" }, 403, origin) };
+      const { pinHash: _a, pinSalt: _b, ...rest } = fresh[i];
+      fresh[i] = rest;
+      return { next: fresh, res: json({ ok: true }, 200, origin) };
     });
   }
 
