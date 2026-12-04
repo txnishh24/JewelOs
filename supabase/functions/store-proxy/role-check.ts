@@ -366,6 +366,49 @@ function checkProducts(cur: any, next: any): Violation | null {
   return null;
 }
 
+// S1 (Lane 2, fix 19): the two lists P0 added to the shop blob. Nothing writes them yet; P5 (void instead of delete) and
+// P6 (advance ledger) will. The rules are written for what those fixes are meant to do, and are as loose as that allows:
+//  - voidedSales: cancelled bills kept whole. Staff add nothing. A manager adds a copy only of a bill that leaves `sales` in the
+//    same save (the void rules in checkRoleWriteInner already demand the reason, the open day and the voidedInvNos record).
+//  - advanceReceipts: money taken ahead of a bill. Any role may add a receipt (staff take order advances), but a receipt is
+//    a real amount, and a reversal is for a manager (same rule as extraPayments). Receipts are never edited or removed.
+// For both lists a missing key counts as an empty list, like the client's own `|| []`.
+function checkNewLists(role: string, cur: any, next: any): Violation | null {
+  for (const key of ["voidedSales", "advanceReceipts"]) {
+    if (next[key] != null && !Array.isArray(next[key])) return bad("malformed", "The " + key + " list is damaged, so this save was refused.");
+  }
+  const isManager = role === "manager";
+  const label: Record<string, string> = { voidedSales: "A cancelled bill record", advanceReceipts: "An advance receipt" };
+  for (const key of ["voidedSales", "advanceReceipts"]) {
+    const cl = arr(cur[key]), nl = arr(next[key]);
+    if (idless(nl) > idless(cl) || dupes(nl) > dupes(cl)) return bad("bad_ids", label[key] + " without its own id, or two with the same id, cannot be saved.");
+    const cm = idMap(cl), nm = idMap(nl);
+    for (const id of Object.keys(cm)) {
+      if (!nm[id]) return bad("record_removed", label[key] + " cannot be removed.");
+      if (!deepEq(cm[id], nm[id])) return bad("record_rewritten", label[key] + " cannot be changed once saved.");
+    }
+  }
+  // voidedSales: new records
+  const cl = arr(cur.voidedSales), nl = arr(next.voidedSales);
+  if (nl.length > cl.length && !isManager) return bad("staff_void", "Staff cannot cancel bills. Ask the owner or a manager.");
+  const cs = idMap(arr(cur.sales)), ns = idMap(arr(next.sales)), had = idMap(cl);
+  for (const v of nl) {
+    if (!v || typeof v !== "object" || v.id == null || had[String(v.id)]) continue;
+    const bill = cs[String(v.id)];
+    if (!bill || ns[String(v.id)]) return bad("void_not_matched", "A cancelled bill record must match a bill removed in the same save.");
+    if (bill.invNo != null && String(v.invNo) !== String(bill.invNo)) return bad("void_not_matched", "A cancelled bill record must keep the bill's invoice number.");
+  }
+  // advanceReceipts: new records
+  const had2 = idMap(arr(cur.advanceReceipts));
+  for (const r of arr(next.advanceReceipts)) {
+    if (!r || typeof r !== "object") return bad("bad_amount", "An advance receipt is damaged, so this save was refused.");
+    if (r.id != null && had2[String(r.id)]) continue;
+    if (typeof r.amount !== "number" || !isFinite(r.amount) || !(r.amount > 0)) return bad("negative_amount", "An advance receipt must be more than zero.");
+    if (r.type === "reversal" && !isManager) return bad("staff_reversal", "Staff cannot reverse a payment. Ask the owner or a manager.");
+  }
+  return null;
+}
+
 function checkRoleWriteInner(role: string, cur: any, next: any): Violation | null {
   if (role === "owner") return null;
   if (!cur || typeof cur !== "object" || !next || typeof next !== "object") return null;   // first save of a shop
@@ -413,6 +456,8 @@ function checkRoleWriteInner(role: string, cur: any, next: any): Violation | nul
   if (eV) return eV;
   const pV = checkProducts(cur, next);
   if (pV) return pV;
+  const lV = checkNewLists(role, cur, next);
+  if (lV) return lV;
 
   // invoice numbers never go back
   for (const v of arr(cur.voidedInvNos)) if (arr(next.voidedInvNos).indexOf(v) === -1) return bad("owner_only", "A cancelled invoice number cannot be released.");

@@ -13,10 +13,52 @@ function toggleGirviChip(key, btn){
   resetGirviPage();
 }
 
+// ── GIRVI PHONES (package P8) ───────────────────────────────────────
+// A loan's phone is kept as the bare 10 digits ("9820033333"), so the same
+// person's loans and bills line up. "+91 98200 33333" and "09820033333" both
+// become 9820033333. A number that is not an Indian mobile (a landline, 9
+// digits) is never changed or deleted: it stays as typed and is flagged.
+function girviPhoneClean(v){ return normPhone10(v); } // 10 digits, or null if not a mobile ('' if blank)
+// How a phone is shown: "98200 33333". Anything that is not a clean mobile is shown as typed.
+function girviPhoneShow(v){
+  var n = normPhone10(v);
+  return n ? n.slice(0,5)+' '+n.slice(5) : String(v==null?'':v);
+}
+// Phone line for a card: the number, plus a small "check number" note when it is not a usable mobile.
+function girviPhoneHtml(v){
+  var raw = String(v==null?'':v).trim();
+  if(!raw) return '<span style="color:var(--warn,#b45309);">No number</span>';
+  var bad = !normPhone10(raw);
+  return escHtml(girviPhoneShow(raw)) + (bad ? ' <span style="color:var(--warn,#b45309);font-size:11px;white-space:nowrap;">\u00b7 check number</span>' : '');
+}
+// Search match on digits only; letters never match a phone (an empty digit string used to match every loan).
+function girviPhoneMatches(phone, search){
+  var q = String(search||'').replace(/\D/g,'');
+  if(!q) return false;
+  return String(phone||'').replace(/\D/g,'').indexOf(q) > -1;
+}
+// Tidy every stored loan phone to bare 10 digits. Safe to run again and again.
+// The first time a loan changes, the number as it was typed is kept in
+// g.phoneAsTyped, so nothing is lost. Not-a-mobile numbers are left alone.
+// In memory only: it reaches the cloud with the next normal save.
+function girviCleanStoredPhones(){
+  var n = 0;
+  (S.girvi||[]).forEach(function(g){
+    if(!g || g.phone==null) return;
+    var c = normPhone10(g.phone);
+    if(c && c !== String(g.phone)){
+      if(g.phoneAsTyped===undefined) g.phoneAsTyped = g.phone;
+      g.phone = c; n++;
+    }
+  });
+  return n;
+}
+
 // ── EXECUTIVE DASHBOARD RENDERER ────────────────────────────────────
 function renderGirviExecDash(){
   var el = document.getElementById('girvi-exec-dash');
   if(!el) return;
+  girviCleanStoredPhones();
   var girvi = (S.girvi||[]).filter(function(g){return !g._deleted;});
   var active   = girvi.filter(function(g){ return g.status!=='closed'; });
   // Includes 'defaulted' so this matches the Girvi Portfolio strip's
@@ -87,6 +129,7 @@ function renderGirviExecDash(){
 function renderGirviByCustomer(search, filter, metalFilter){
   var listEl = document.getElementById('girvi-list');
   if(!listEl) return;
+  girviCleanStoredPhones();
   var girvi = (S.girvi||[]).filter(function(g){return !g._deleted;});
 
   // Group by customerId (fall back to a synthetic key for unlinked legacy rows)
@@ -103,7 +146,7 @@ function renderGirviByCustomer(search, filter, metalFilter){
   rows = rows.filter(function(grp){
     var ms = !search || grp.entries.some(function(g){
       return (g.customer||'').toLowerCase().indexOf(search)>-1 ||
-        (g.phone||'').indexOf(search)>-1 ||
+        girviPhoneMatches(g.phone,search) ||
         (g.grvNo||'').toLowerCase().indexOf(search)>-1 ||
         ((g.item&&g.item.desc)||'').toLowerCase().indexOf(search)>-1 ||
         (g.items||[]).some(function(it){ return (it.desc||'').toLowerCase().indexOf(search)>-1; });
@@ -155,7 +198,7 @@ function renderGirviByCustomer(search, filter, metalFilter){
       '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px;padding:14px 16px 0;">'+
         '<div>'+
           '<div style="font-weight:700;font-size:15px;">👤 '+escHtml(grp.customer||'Unknown')+'</div>'+
-          (grp.phone?'<div style="font-size:12px;color:var(--text3);margin-top:2px;">'+svgIcon('phone')+' '+escHtml(grp.phone)+'</div>':'')+
+          '<div style="font-size:12px;color:var(--text3);margin-top:2px;">'+svgIcon('phone')+' '+girviPhoneHtml(grp.phone)+'</div>'+
         '</div>'+
         '<div style="text-align:right;">'+
           '<div style="font-size:11px;color:var(--text3);">'+grp.activeCount+' active &bull; '+grp.closedCount+' closed &bull; '+grp.totalItems+' items</div>'+
@@ -240,7 +283,7 @@ var _v20_renderGirvi_installed = false;
     var list = girvi.filter(function(g){
       var ms = !search||
         (g.customer||'').toLowerCase().indexOf(search)>-1||
-        (g.phone||'').replace(/\D/g,'').indexOf(search.replace(/\D/g,''))>-1||
+        girviPhoneMatches(g.phone,search)||
         (g.grvNo||'').toLowerCase().indexOf(search)>-1||
         (g.address||'').toLowerCase().indexOf(search)>-1||
         ((g.item&&g.item.desc)||'').toLowerCase().indexOf(search)>-1||
@@ -354,7 +397,7 @@ var _v20_renderGirvi_installed = false;
           '<div class="girvi-card-body">'+
             '<div class="girvi-card-left">'+
               '<div class="girvi-card-name">'+escHtml(g.customer)+'</div>'+
-              '<div class="girvi-card-phone">\ud83d\udcde '+escHtml(g.phone)+'</div>'+
+              '<div class="girvi-card-phone">\ud83d\udcde '+girviPhoneHtml(g.phone)+'</div>'+
               itemHtml+
               (g.staff?'<div style="font-size:var(--text-xs);color:var(--text3);margin-top:1px;">\ud83d\udc64 '+escHtml(g.staff)+'</div>':'')+
             '</div>'+
@@ -615,7 +658,12 @@ function saveGirviEdit(){
   var phone=(document.getElementById('ge-phone').value||'').trim();
   if(!cust){toast('\u26a0 Customer name required');return;}
   if(!phone){toast('\u26a0 Phone required');return;}
-  if(normPhone(phone).length<10){toast('\u26a0 Enter a valid 10-digit phone number');return;}
+  // A new or changed number must be a real 10-digit mobile (+91 and a leading 0 are fine and get tidied).
+  // An old loan whose number is left exactly as it was can still be edited for other reasons.
+  var _gePh = normPhone10(phone);
+  if(!_gePh && phone!==String(g.phone||'')){toast('\u26a0 Enter a valid 10-digit mobile number');return;}
+  if(!_gePh && normPhone(phone).length<10){toast('\u26a0 Enter a valid 10-digit phone number');return;}
+  if(_gePh) phone=_gePh;
 
   var principal=parseFloat(document.getElementById('ge-principal').value);
   var rate=parseFloat(document.getElementById('ge-rate').value);
@@ -1131,7 +1179,7 @@ function openGirviReceiptModal(gid, receiptType){
         '<div><div style="font-size:var(--text-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.06em;font-family:Inter,sans-serif;">Girvi No.</div><strong>'+escHtml(g.grvNo)+'</strong></div>'+
         '<div><div style="font-size:var(--text-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.06em;font-family:Inter,sans-serif;">Date</div><strong>'+fmtDate(new Date().toISOString())+'</strong></div>'+
         '<div><div style="font-size:var(--text-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.06em;font-family:Inter,sans-serif;">Customer</div><strong>'+escHtml(g.customer)+'</strong></div>'+
-        '<div><div style="font-size:var(--text-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.06em;font-family:Inter,sans-serif;">Mobile</div><strong>'+escHtml(g.phone)+'</strong></div>'+
+        '<div><div style="font-size:var(--text-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.06em;font-family:Inter,sans-serif;">Mobile</div><strong>'+escHtml(girviPhoneShow(g.phone))+'</strong></div>'+
         (g.address?'<div style="grid-column:1/-1;"><div style="font-size:var(--text-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.06em;font-family:Inter,sans-serif;">Address</div>'+escHtml(g.address)+'</div>':'')+
       '</div>'+
       customerHeadline+
@@ -1223,7 +1271,7 @@ function shareGirviReceiptWA(){
   if(!g){toast('Not found');return;}
   var ledger=girviLedgerState(g);
   var msg=_girviReceiptWaMessage(g, ledger);
-  var phone=(g.phone||'').replace(/\D/g,'');
+  var phone=normPhone10(g.phone)||(g.phone||'').replace(/\D/g,'');
   if(phone.length===10) phone='91'+phone;
 
   var body=document.getElementById('grr-body');
