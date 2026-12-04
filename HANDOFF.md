@@ -86,7 +86,7 @@ or re-add tier UI.
 - PR 40 (`273a982`) and PR 39 (`de3f50a`) merged on top of main `3d8e902` in a temp worktree (merge commit `bc873dd`). Only conflict: HANDOFF.md, both entries kept.
 - `npm run test:e2e` on shop `77c4aefe`: 43/43 passed in 7.4 min, no retries. Includes the 360px and 390px layout specs.
 - Tests: regression 619, karigar-v2 344, karigar-ledger-client 91, edge-functions 94, all pkg tests pass; backup-check and roundtrip OK. AST checks needed `acorn` installed in scratch (check.bat prints "passed" even when they crash); output differs from main only by counts.
-- Not verified: real phone, live URL, order-to-bill and bill-cancel click-through. Not deployed. PR 38 not included.
+- Not verified: real phone, live URL, order-to-bill and bill-cancel click-through. Merged to main under Tanish's standing order (3 Dec). Not deployed. PR 38 not included.
 
 → FOR COWORK: ask a CA how cancelled invoices and number gaps should appear in GSTR-1.
 
