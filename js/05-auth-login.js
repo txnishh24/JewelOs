@@ -37,6 +37,7 @@ function saasLogin(){
     _loginLockedUntil = 0;
     if(loginBtn) loginBtn.disabled = false;
     saasSetSession(res.user, res.shop, res.sessionToken);
+    pinAdoptFromLogin(res);   // S2: this person's own PIN replaces whatever the last person left on the phone
 
     // FIX: server sets mustResetPassword:true on every staff account
     // created via Invite Staff (see auth-gateway add-staff), but nothing
@@ -164,6 +165,8 @@ function _clearDeviceSession(){
   try{ for(var q = localStorage.length - 1; q >= 0; q--){ var qk = localStorage.key(q); if(qk && /^kg_outbox(_rejected)?::/.test(qk)) localStorage.removeItem(qk); } }catch(e){}
   // R26: the reserved-invoice pool, the cached ledger flag (the SERVER flag is untouched) and the release-notes marker are this shop's too.
   try{ for(var q2 = localStorage.length - 1; q2 >= 0; q2--){ var qk2 = localStorage.key(q2); if(qk2 && /^(jewelos_inv_pool|kg_ledger_flag|jewelos_v18_seen)::/.test(qk2)) localStorage.removeItem(qk2); } }catch(e){}
+  // S2: the PIN belongs to the person, not the phone. The next person to sign in gets their own from the server.
+  try{ for(var q3 = localStorage.length - 1; q3 >= 0; q3--){ var qk3 = localStorage.key(q3); if(qk3 && /^(ssj_pin|ssj_pin_salt|ssj_pin_user|ssj_pin_fails|ssj_pin_lock_until)::/.test(qk3)) localStorage.removeItem(qk3); } }catch(e){}
   var keys = [AUTH_KEY, USERS_KEY, SHOPS_KEY, 'ssj_cache', 'ssj_last_save', 'ssj_last_cloud_load'];
   for(var i = 0; i < keys.length; i++){ try{ localStorage.removeItem(keys[i]); }catch(e){} }
   SAAS.sessionToken = null;
@@ -189,10 +192,78 @@ function saasLogout(){
   if(kgLost) msg = 'Signing out deletes what is stored only on this phone, and it will be lost.' + kgLost + ' Stay signed in until the phone is back online. Sign out anyway?';
   try{ msg += salesKeptNote(); }catch(e){}
   safeConfirm('Sign out?', msg, function(){
+    // S2: tell the server too, so this login stops working everywhere, not only on this phone. Fire and forget:
+    // the wipe and reload below never wait for it. If the phone is offline, the old login simply runs out on its own.
+    saasServerSignOut();
     _clearDeviceSession();
+    try{ sessionStorage.setItem(SIGNOUT_NOTICE_KEY, 'Signed out. This also ended your login on any other phone.'); }catch(e){}
     _reloadToSignIn();
   }, unsynced || !!kgLost);
 }
+
+// keepalive lets the request finish even though the page reloads straight after. Reads the token before the wipe.
+function saasServerSignOut(){
+  var tok = SAAS.sessionToken;
+  if(!tok) return;
+  try{
+    fetch(SB_FUNCTIONS + '/auth-gateway/sign-out', {
+      method: 'POST', keepalive: true,
+      headers: { 'Content-Type':'application/json', 'apikey':SB_KEY, 'Authorization':'Bearer '+SB_KEY },
+      body: JSON.stringify({sessionToken: tok})
+    }).catch(function(){});
+  }catch(e){}
+}
+
+// ── PIN PER PERSON (S2, fix 20) ──────────────────────────────────────
+// The PIN is still a lock on the phone, checked on the phone, so it works offline. What changed is whose it is:
+// it is saved on the person's own account (as the same salt + SHA-256 hash, never the PIN itself) and handed
+// back at sign-in. A shared shop phone no longer shares one PIN, and a new phone needs no new PIN.
+function _pinUserKey(){ return 'ssj_pin_user::' + _pinShopSuffix(); }
+
+function pinAdoptFromLogin(res){
+  try{
+    var u = res && res.user;
+    if(!u || !res || res.pin === undefined) return;   // older server: leave the phone's PIN exactly as it was
+    if(res.pin && res.pin.hash && res.pin.salt){
+      localStorage.setItem(_PIN_KEY(), res.pin.hash);
+      localStorage.setItem(_PIN_SALT_KEY(), res.pin.salt);
+      localStorage.setItem(_pinUserKey(), u.id);
+      _pinClearFailures();
+      return;
+    }
+    // This person has no PIN on the server yet. A PIN already on this phone is theirs only if it was set by them,
+    // or (before this change, no record) they are the owner. Otherwise it is someone else's: do not inherit it.
+    var mark = localStorage.getItem(_pinUserKey());
+    if(isPinSet() && (mark === u.id || (!mark && u.role === 'owner'))){
+      localStorage.setItem(_pinUserKey(), u.id);
+      pinPushToServer();
+    } else {
+      localStorage.removeItem(_PIN_KEY()); localStorage.removeItem(_PIN_SALT_KEY()); localStorage.removeItem(_pinUserKey());
+      _pinClearFailures();
+    }
+  }catch(e){ console.warn('[JewelOS] could not set up this person\'s PIN', e); }
+}
+
+function pinPushToServer(){
+  try{
+    var hash = localStorage.getItem(_PIN_KEY()) || '', salt = localStorage.getItem(_PIN_SALT_KEY()) || '';
+    if(!SAAS.sessionToken || hash.indexOf('s1:') !== 0 || !salt) return;   // only the current hash format is stored on the server
+    authGatewayCall('set-pin', {sessionToken: SAAS.sessionToken, pinHash: hash, pinSalt: salt})
+      .catch(function(err){ console.warn('[JewelOS] PIN not saved to the account yet:', err && err.message); });
+  }catch(e){}
+}
+
+// js/04 owns the PIN screens. Wrap its save step so every new PIN also lands on the person's account.
+(function(){
+  if(typeof _doSetPin !== 'function') return;
+  var _saveLocal = _doSetPin;
+  _doSetPin = function(p){
+    return _saveLocal(p).then(function(){
+      try{ if(SAAS.user) localStorage.setItem(_pinUserKey(), SAAS.user.id); }catch(e){}
+      pinPushToServer();
+    });
+  };
+}());
 
 // The server refused the session — it expired, or this user was removed from
 // the shop. No confirmation: a removed employee must not be able to tap Cancel
@@ -287,6 +358,7 @@ function saasReauthSubmit(){
 }
 
 function saasReauthSignOut(){
+  try{ saasServerSignOut(); }catch(e){}   // fire and forget: the wipe below must not wait
   saasForceLogout('Signed out. Anything that was waiting to save was not saved.');
 }
 
@@ -1084,22 +1156,9 @@ function renderSettings(){
 
   // Plan badge and feature list removed with the Plan settings tab.
 
-  // Staff list
-  var staffEl = document.getElementById('set-staff-list');
-  if(staffEl){
-    var users = saasGetUsers().filter(function(u){ return u.shopId===SAAS.shop.id; });
-    if(!users.length){ staffEl.innerHTML='<div style="font-size:12px;color:var(--text3);">No team members yet.</div>'; }
-    else {
-      staffEl.innerHTML = users.map(function(u){
-        var roleClass = u.role==='owner'?'':'staff';
-        return '<div class="log-row">'+
-          '<div><b>'+escHtml(u.name)+'</b><div style="font-size:11px;color:var(--text3);">'+escHtml(u.email)+'</div></div>'+
-          '<div style="text-align:right;"><span class="role-badge '+roleClass+'">'+escHtml(u.role)+'</span>'+
-          (u.id!==SAAS.user.id&&isOwner()?'<br><a onclick="removeStaff(\''+jsAttrEsc(u.id)+'\')" style="font-size:var(--text-xs);color:var(--danger);cursor:pointer;margin-top:3px;display:block;">Remove</a>':'')+
-          '</div></div>';
-      }).join('');
-    }
-  }
+  // Staff list: the server's own roster; the phone's saved copy shows first and while offline
+  renderStaffList(saasGetUsers());
+  refreshStaffList();
 
   // Activity log
   var logEl = document.getElementById('set-activity-log');
@@ -1245,6 +1304,56 @@ function saveShopProfile(){
     .catch(function(err){
       toast('\u26a0 '+((err.data && err.data.error) ? err.data.error : 'Could not save shop profile'));
     });
+}
+
+// ── STAFF LIST (S2) ──────────────────────────────────────────────────
+// Draws whatever list it is given; refreshStaffList() asks the server for the real one.
+function renderStaffList(all, note){
+  var staffEl = document.getElementById('set-staff-list');
+  if(!staffEl || !SAAS.shop) return;
+  var users = (all || []).filter(function(u){ return u.shopId === SAAS.shop.id; });
+  if(!users.length){ staffEl.innerHTML = '<div style="font-size:12px;color:var(--text3);">No team members yet.</div>'; return; }
+  staffEl.innerHTML = users.map(function(u){
+    var roleClass = u.role === 'owner' ? '' : 'staff';
+    var other = u.id !== SAAS.user.id && isOwner();
+    var pinTxt = u.hasPin ? 'PIN set' : 'No PIN yet';
+    return '<div class="log-row">'+
+      '<div style="min-width:0;flex:1;"><b>'+escHtml(u.name)+'</b><div style="font-size:11px;color:var(--text3);overflow-wrap:anywhere;">'+escHtml(u.email)+'</div>'+
+        '<div style="font-size:11px;color:var(--text3);">'+pinTxt+'</div></div>'+
+      '<div style="text-align:right;flex-shrink:0;padding-left:8px;"><span class="role-badge '+roleClass+'">'+escHtml(u.role)+'</span>'+
+      (other && u.hasPin ? '<a onclick="resetStaffPin(\''+jsAttrEsc(u.id)+'\')" style="font-size:var(--text-xs);color:var(--text2);cursor:pointer;margin-top:3px;display:block;">Reset PIN</a>' : '')+
+      (other ? '<a onclick="removeStaff(\''+jsAttrEsc(u.id)+'\')" style="font-size:var(--text-xs);color:var(--danger);cursor:pointer;margin-top:3px;display:block;">Remove</a>' : '')+
+      '</div></div>';
+  }).join('') + (note ? '<div style="font-size:11px;color:var(--text3);padding-top:6px;">'+escHtml(note)+'</div>' : '');
+}
+
+var _staffListSeq = 0;
+function refreshStaffList(){
+  if(!SAAS.sessionToken) return;
+  var seq = ++_staffListSeq;
+  authGatewayCall('list-staff', {sessionToken: SAAS.sessionToken}).then(function(res){
+    if(seq !== _staffListSeq || !res || !res.users) return;   // a newer request is on its way
+    saasSetUsers(res.users);
+    renderStaffList(res.users);
+  }).catch(function(err){
+    if(seq !== _staffListSeq) return;
+    // Offline or an older server: keep the saved list and say so. A 401 is handled by the save path, not here.
+    if(!err || err.status !== 401) renderStaffList(saasGetUsers(), 'Showing the list saved on this phone. Could not reach the server.');
+  });
+}
+
+function resetStaffPin(userId){
+  if(!ownerGate()) return;
+  if(!SAAS.sessionToken){ toast('\u26a0 Session expired — please sign in again'); return; }
+  safeConfirm('Reset this PIN?', 'Their PIN is cleared. They set a new one the next time they sign in.', function(){
+    authGatewayCall('reset-pin', {sessionToken: SAAS.sessionToken, staffUserId: userId}).then(function(){
+      saasActivityLog('team', 'Team member PIN reset');
+      toast('PIN reset');
+      refreshStaffList();
+    }).catch(function(err){
+      toast('\u26a0 '+((err.data && err.data.error) ? err.data.error : 'Could not reset the PIN'));
+    });
+  });
 }
 
 function removeStaff(userId){
