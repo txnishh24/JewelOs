@@ -81,6 +81,12 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-04 - Claude Code (Tanish's PC) - e2e for PR 36 (P1, one cash source)
+
+- PR 36 merged with main `2ac2af0`; `npm run test:e2e` on shop `77c4aefe`: 43/43 passed in 7.1 min, no retries. Not deployed. Phone check not done.
+
+→ FOR COWORK: nothing — FYI only
+
 ### 2026-12-03 (Lane 2 package P1 entry; number may clash after merges) - Claude Code (cloud session) - P1 one cash source (audit fix 11): Dashboard and Reports cash now read the Day Book. Branch `claude/project-thread-2cfg74`, draft PR, NOT merged, NOT deployed
 
 - `calcCashFlow` (`js/01`) no longer works cash out by itself. It walks the days that moved money (`dbMovementDatesInRange`) and adds each day's Day Book In and Out (new `cfDayTotals`, same figures as `dbDayView`; a closed day uses its stored figures). Cash In and Net Cash on Dashboard and Reports now equal the Day Book for the same days. Purchases, order advances, karigar pay and typed debits count; an advance paid in an earlier month is no longer counted again on the bill date; renewal principal is no longer "girvi lent" (it follows the Day Book renewal rule).
@@ -91,6 +97,60 @@ or re-add tier UI.
 - Heads-up: speed. A month is fine; an all-time window (no from-date) walks every active day.
 - → FOR COWORK: after merge, include P1 in the wave-1 combined e2e run (Day Book + Reports specs); if a spec asserts the old "Total Collected" label or number, update it.
 - → FOR TANISH: merge when ready; nothing to deploy for this alone. After merge, Reports "Cash In" will not match the old "Total Collected" number (it now leaves out UPI/card): that is intended.
+
+### 2026-12-03 (Lane 2 package P4 entry; number may clash after merges) - Claude Code (cloud session) - P4 (audit fix 18): finished karigar job -> "Add to stock" with its cost. Branch `claude/project-thread-sga1l4`, draft PR, not merged, not deployed.
+- What: on a CLOSED job the owner sees "Add to stock". It opens a sheet listing the finished pieces and one cost field (pre-filled: fine gold in the pieces + karigar's share + approved loss at today's 24K rate, plus the job's labour; owner can change it). Save creates one Stock row per physical piece (qty 1, never a multi-piece row), cost per gram = total cost / total gross weight, SKU `KJ-000N-1`, `-2`... (skips taken SKUs), a stock-movement line per piece, an audit line. Job is marked (`stockedAt`, `stockProducts`, `stockCostPaise`): second add is refused and Reopen is refused while pieces are in Stock.
+- Failed save: products, movements, counter, job marks and audit line are all put back (tested).
+- Only `js/11-karigar.js` changed (+ new `tests/pkg-karigar-stock.test.js`). No migration, no new module, no deploy, karigar ledger flag untouched (adding stock does not touch the ledger).
+- Tests (cloud, TZ=Asia/Kolkata): regression 618/0, karigar-v2 344/0, karigar-ledger-client 91/0, pkg-data-keys 7/0, new pkg-karigar-stock 11/0, backup-check and roundtrip pass, node --check clean on all js. Check scripts (scope, handlers, ids, css, loadorder, unquoted-args 30 sites same as before, unescaped-ids none) run with acorn installed in scratch.
+- NOT verified: `npm run test:e2e` (cloud cannot; not required for this change by the rules but not run); 360px/390px screenshots of the new sheet (reuses the existing karigar form sheet, no new CSS); a real click-through on a phone; edge-functions and sql-* tests not run in the cloud. Silver rate (`S.rates.sil`) is used as-is for silver jobs: owner should check the suggested cost.
+- Limits by design: owner only (cost is an owner-only figure). Adding only the pieces of a job once; a reopened-and-changed job cannot be stocked twice. Order-linked jobs can still be stocked: the owner must not also deliver that piece through the order, or it is counted twice.
+- → FOR COWORK: nothing to do until Tanish merges; then in the e2e wave-1 run nothing extra is needed for P4.
+- → FOR TANISH: merge the PR when happy. After merge, on a test shop: close a small job, tap "Add to stock", check the pieces and cost in Stock.
+
+### 2026-12-03 (Lane 2 package P2 entry; number may clash after merges) - Claude Code (cloud session) - P2 safe restore (audit fix 16). Branch `claude/p2-safe-restore`, draft PR, NOT merged, NOT deployed
+
+- **What changed (plain words).** Restoring a backup file is now careful. (1) The file must belong to THIS shop; a file from another shop is refused. A file with no shop tag asks for an extra warning. (2) A damaged file (wrong shape, same bill twice, bad counters) is refused before anything is touched. (3) The confirm box shows what the file holds (bills, stock, customers) and its date. (4) A safety copy of today's data downloads first; if that fails, nothing is restored. (5) If the cloud save fails, every list is put back exactly as it was (before, the restore stayed on the phone only). (6) Bill, sale, order and invoice counters never go backwards, so no invoice number issued after the backup gets reused. (7) The Day Book no longer posts a fake "Correction" cash entry on today after a restore: closed days are re-baselined quietly in memory (`dbRebaselineCloses`, js/10); their closing figures are not changed.
+- **Files.** `js/05-auth-login.js` (`backupCheck`, `backupApply`, `processBackupFile`), `js/10-daybook.js` (`dbRebaselineCloses`), new `tests/pkg-safe-restore.test.js` (11 tests). js/07 not needed. No migration, no deploy, no new module.
+- **Ran (cloud, TZ=Asia/Kolkata).** node --check all js: OK. regression 618/0, karigar-v2 344/0, karigar-ledger-client 91/0, edge-functions 94/0 (needed sucrase), pkg-data-keys 7/0, pkg-safe-restore 11/0. checks: backup-check and roundtrip clean (35 keys survive). scope/handlers/ids/css/loadorder output same as before my change (only a line number moved).
+- **NOT run / NOT verified.** `npm run test:e2e` (cloud cannot). No real browser or phone: the confirm box wording and the file-picker flow on 360px/390px were not looked at (no layout change, text only, but a longer confirm message). A real file download of the safety copy on a phone was not tried. Rebaseline only touches `autoIn/autoOut` of closed days; if a jeweller expected a restore to restate a closed day visibly, that no longer shows.
+- **Not changed on purpose.** Restore still replaces the whole shop blob; staff roster still never restored.
+- → FOR COWORK: queue this PR in the wave 1 e2e run (Day Book, failed saves) after Tanish merges; nothing else.
+- → FOR TANISH: merge when ready. On the test shop: make a backup, change a bill, restore it, open Day Book and check no "Correction" line appears today; then try a backup from another shop and see it refused.
+
+### 2026-12-03 (Lane 2 package P3 entry; number may clash after merges) - Claude Code (cloud session) - P3 audit fix 17: shop details frozen onto each bill. Branch `claude/project-thread-wiggod`, draft PR, NOT merged, NOT deployed
+
+- Each new bill now stores a copy of the shop's name, city, phone and GSTIN (`sale.seller`). The printed bill reads that copy, so editing Settings later no longer rewrites old bills (name, GSTIN, "Tax Invoice" vs "Memo Bill").
+- Old bills have no copy and keep using the live shop details, exactly as before. Nothing to migrate.
+- The shop has no separate street-address field, only city; city is what is frozen.
+- Only `js/02` changed (`buildSaleObj`, `buildInvoiceHTML`, `shopCanChargeGST` now takes an optional shop). New tests: `tests/pkg-bill-seller.test.js` (5, synthetic data).
+- Not done, other files (outside P3): GSTR-1 export (`js/03` ~line 1150) and `js/01` ~2374 still read the live shop GSTIN; WhatsApp texts and the Day Book print still use the live shop name. A later package should switch them to the bill's `seller`.
+- Ran: syntax check on all js, regression 618/618, karigar-v2 344, karigar-ledger 91, edge-functions, pkg tests, all `checks/` scripts (backup-check and roundtrip clean). `npm run test:e2e` NOT run (cloud cannot). No screen layout changed, so no 360/390px phone check; real bill print not checked on a phone.
+- Needs e2e (sale, invoice) with the wave 1 combined run.
+
+→ FOR COWORK: queue P3 in the wave 1 e2e run on shop 77c4aefe; tell Tanish only the PR needs merging.
+→ FOR TANISH: merge the PR when ready. No deploy needed yet.
+### 2026-12-03 (Lane 2 package S1 entry; number may clash after merges) - Claude Code (cloud session) - S1 server role list (fix 19, code only). Branch `claude/r36-role-check`, draft PR, NOT merged, NOT deployed
+
+- **What:** `supabase/functions/store-proxy/role-check.ts` now also guards `voidedSales` and `advanceReceipts` (P0's keys). `voidedSales`: staff add nothing; a manager adds a record only for a bill that leaves `sales` in the same save, with the same invoice number; stored records are never removed or edited. `advanceReceipts`: staff and manager may add a receipt with a real amount above zero; a reversal receipt is manager only; stored receipts are never removed or edited. Missing key = empty list (old phones). Owner is unchanged.
+- **R36 branch:** the R36 rules are already in `main` (the branch was never on GitHub), so this branch starts from `main` bfccb30. The older R36 fix list (`docs/R36-FIX-QUEUE.md`, F1-F8) is NOT part of this PR.
+- **Not changed:** `ROLE_CHECK_MODE` stays `log`, no deploy, no migration, no client code, no new module.
+- **Tests:** new `tests/pkg-role-allowlist.test.js` (17 tests, runs inside check.bat's pkg loop). edge-functions 94 pass, regression 618 pass (TZ=Asia/Kolkata), karigar 344 + 91, pkg-data-keys 7, `checks/` scripts ran.
+- **Known, not mine:** `tests/role-check.test.mjs` has 1 failing test ("manager edits ... refund landed") on plain `main` too (49 pass, 1 fail before and after this change). Needs its own look.
+- **NOT verified:** `npm run test:e2e` (cannot run from the cloud), real phone, the rules against real P5/P6 saves (they do not exist yet; P5/P6 must be checked against these rules when built), `check.bat` itself (Windows; I ran its steps by hand).
+- → FOR COWORK: tell P5 (void) and P6 (advance) threads to run `tests/pkg-role-allowlist.test.js` and match these rules (`voidedSales` record needs the same `id` and `invNo` as the removed bill; receipts need `id` and `amount` > 0). Look into the 1 failing test in `role-check.test.mjs`.
+- → FOR TANISH: merge when ready. Nothing runs until `store-proxy` is deployed (needs your yes, later). After deploy it only logs; do not set `enforce` until the logs run clean for a week.
+
+### 2026-12-03 (Lane 2 package P8 entry; number may clash after merges) - Claude Code (cloud session) - P8 Girvi phone clean-up (fix 12, Girvi part). Branch `claude/p8-girvi-phone`, PR open, not merged, not deployed.
+
+- **What (`js/08` only):** a Girvi loan's phone is now kept as bare 10 digits. Old loans typed as "+91 98200 33333" or "09820033333" are tidied in memory when the Girvi screen opens (reaches the cloud on the next normal save); the number as typed is kept once in `phoneAsTyped`. Landlines and short numbers are never changed, only flagged "check number". Phones show as "98200 33333". Edit loan now stores clean digits and refuses a new bad number (an old loan with an odd number can still be edited if the number is left alone). WhatsApp receipt uses the clean number.
+- **Bug found on the way:** in the Girvi list search, typing a name matched every loan (the phone test compared against an empty digit string). Now phone matches only on digits.
+- **Why it matters:** a loan typed with "+91" was missing from that customer's totals (audit probe W4). Cleaning the stored phone fixes that without touching `js/01`.
+- **Not done (outside js/08):** a NEW loan is saved by `saveGirviEntry` in `js/07`, so it keeps the typed form until the Girvi screen is opened once; the customer totals in `js/01` still compare raw strings (P7 should use `normPhone`).
+- **Tests:** new `tests/pkg-girvi-phones.test.js` (7). check.bat equivalents run in the cloud: syntax, regression 616 pass / 2 fail (same 2 time-zone failures as untouched main, box is UTC), karigar 344+91, edge-functions 94, pkg tests 7+7, AST checks. `sql-*.test.mjs` not run here.
+- **NOT verified:** `npm run test:e2e` (cloud cannot; Girvi path changed, so one run on 77c4aefe is needed). Only the new phone line was checked at 360 and 390 px in a headless browser (no sideways scroll); the real Girvi tab was not clicked through, and no real phone.
+- → FOR COWORK: include P8 in the wave-1 combined e2e on main; tell P7 to match Girvi by `normPhone`.
+- → FOR TANISH: merge when ready; after merge open Girvi on the test shop and look at a loan with a "+91" phone.
 
 ### 2026-12-03 (Lane 2 package P0 entry; number may clash after merges) - Claude Code (cloud session) - P0 data keys: `S.voidedSales` and `S.advanceReceipts` registered once. Branch `claude/project-thread-p5q16a`, draft PR, NOT merged, NOT deployed
 
