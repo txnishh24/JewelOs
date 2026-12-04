@@ -2293,7 +2293,10 @@ function cfDayTotals(dateKey){
     };
   }
   var nonCashIn = 0;
-  dbAutoLines(dateKey).forEach(function(l){ if(l.nonCash && l.dir === 'in') nonCashIn = dbRound(nonCashIn + l.amount); });
+  dbAutoLines(dateKey).forEach(function(l){
+    if(l.nonCash && l.dir === 'in') nonCashIn = dbRound(nonCashIn + l.amount);
+    else if(l.nonCash && l.cat === 'sale-void-reversal') nonCashIn = dbRound(nonCashIn - l.amount);   // P5: a cancelled bill's UPI/card money is no longer received
+  });
   return { in: dbRound(autoT.in + manualT.in), out: dbRound(autoT.out + manualT.out), nonCashIn: nonCashIn };
 }
 

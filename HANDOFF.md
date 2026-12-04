@@ -81,6 +81,21 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-04 (Lane 2 package P5 entry; number may clash after merges) - Claude Code (cloud session) - P5 void instead of delete (audit fix 10). Branch `claude/p5-void-bills`, draft PR, NOT merged, NOT deployed
+
+- What changed: cancelling a bill (owner or manager, reason always asked) now copies the whole bill into `S.voidedSales` (with `voidedOn`, `voidedBy`, `reason` and `reversal`, the money taken per payment mode), takes it out of `S.sales`, puts stock back, reopens the linked order (link fields removed, status back to `ready`), and keeps the invoice number in `S.voidedInvNos`. Button now says "Cancel bill". Refund or returned-item bills still cannot be cancelled (SB-03, unchanged).
+- Day Book (`js/10`): a cancelled bill's own lines stay on their own days (new helper `dbSaleLines`), and the reversal posts OUT on the cancel day as `sale-void-reversal`. Nothing on a closed day is rewritten, so no restatement entry. `dbVoidReversal` works the amount out from the same lines the Day Book already shows. `dbMovementDatesInRange` also walks cancelled bills.
+- GSTR-1 export (`js/03`): cancelled GST bills are listed with their number and date, value 0.00, new last column `Status` = Cancelled/Active. Month buttons count them. NEEDS A CA: how a cancelled invoice and number gap should appear in the filing.
+- Review fixes (bug-pattern reviewer): `cfDayTotals` in `js/01` now subtracts a cancelled bill's non-cash reversal from non-cash received (one small edit outside js/03 and js/10; not near P6's Edit Bill code); reversal modes are grouped ignoring upper/lower case. A reversal landing on an already-closed today is restated by the existing sweep (tested).
+- Tests: new `tests/pkg-void.test.js` (23). Four old tests in `tests/regression.test.js` assumed the owner deletes outright with no reason; they now expect the cancel flow (reason box answered). No other test changed.
+- Checks run in cloud (TZ=Asia/Kolkata): node --check on all js; regression 619 pass; karigar-v2 344; karigar-ledger-client 91; all pkg-*.test.js pass; backup-check, roundtrip, making-basis OK; unescaped-ids none; unquoted-args same style of list as before.
+- NOT run: `npm run test:e2e` (queued by coordinator), edge-functions test and checks scope/handlers/ids/css/loadorder (need sucrase/acorn, not installed in cloud), phone check 360/390 (the only UI change is a button label and a reason box that already existed), real click-through.
+- Not done on purpose: no screen lists cancelled bills yet (they are only in the data, the Day Book and the GSTR-1 file); a manager still cannot cancel a bill on a closed day (the server role check refuses it, so the client matches). Server role-check log mode: a manager's order unlink is not in its allow-list; watch the logs after deploy.
+- Rollback note: once a shop has a cancelled bill, going back to an older build would not read `voidedSales` and its reversal lines vanish from the Day Book.
+
+→ FOR COWORK: queue P5 in the wave-2 combined e2e (sale, Day Book, invoice numbers); ask a CA how cancelled invoices appear in GSTR-1.
+→ FOR TANISH: nothing to do until the e2e run; before selling, ask your CA about cancelled invoice numbers in GSTR-1.
+
 ### 2026-12-04 - Claude Code (Tanish's PC) - e2e for PR 37 (Girvi renewal date) = combined wave-1 e2e
 
 - PR 37 merged with main `417c4a8` (PRs 31-36); `npm run test:e2e` on shop `77c4aefe`: 43/43 passed in 8.9 min, no retries. This is also the combined wave-1 e2e. Merged to main under Tanish's standing order. Not deployed.
