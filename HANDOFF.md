@@ -81,6 +81,16 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-05 - Claude Code (local) - e2e on merged main `322ba94`: 5 passed, 38 FAILED
+
+- One run, shop `77c4aefe`, gateway v14. Passed: all 5 auth specs. Failed: all 38 after them, including all 4 session-restore specs.
+- Sampled failures: the app sits on the "Enter PIN" screen after password sign-in. Likely cause (inferred, server record not read): auth spec 5 sets a PIN, the new client saves it to the test owner's account, and the login helper `tests/e2e/fixtures/testShop.js` does not expect a PIN screen.
+- Live site was not redeployed, and the old client does not save PINs to the server.
+- NOT verified: session restore, every spec after auth, old live client sign-in. Do NOT deploy the site until e2e is green.
+
+-> FOR COWORK: hold the site deploy.
+-> FOR TANISH: say yes to fixing the test login helper and re-running e2e.
+
 ### 2026-12-05 - Claude Code (local) - auth-gateway deployed (v13 to v14) from PR 38; PR 38 merged. Site NOT redeployed
 
 - Tanish's word: "Merge and deploy auth gateway". Only `auth-gateway` deployed (project `uluzuwomwqsqxtejgzmf`). `store-proxy` still v19, `razorpay-webhook` still v4. No migration, no site deploy, no key change, `ROLE_CHECK_MODE` untouched.
