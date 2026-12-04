@@ -81,6 +81,13 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-04 - Claude Code (Tanish's PC) - e2e for PR 37 (Girvi renewal date) = combined wave-1 e2e
+
+- PR 37 merged with main `417c4a8` (PRs 31-36); `npm run test:e2e` on shop `77c4aefe`: 43/43 passed in 8.9 min, no retries. This is also the combined wave-1 e2e. Merged to main under Tanish's standing order. Not deployed.
+- check.bat tests passed; the AST checks needing `acorn` (not installed in `node_modules`) were run with a scratch copy. Phone check not done.
+
+→ FOR COWORK: nothing — FYI only
+
 ### 2026-12-04 (number may clash after merges) - Claude Code (cloud session) - Girvi renewal dated by India day, not UTC. Branch `claude/project-thread-glwpcn`, draft PR, NOT merged, NOT deployed
 
 - **What:** `confirmGirviRenewal` (`js/08-girvi-viewmode.js`) set the new loan's `startDate` from the UTC date. Between midnight and 5:30 am India time that is yesterday, so the Day Book (which reads the local day) missed the renewal's extra cash. Now uses `dbDayKey(new Date())`, the same local-day helper the rest of Girvi uses.
