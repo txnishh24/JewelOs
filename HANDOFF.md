@@ -81,6 +81,18 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-03 (Lane 2 package P3 entry; number may clash after merges) - Claude Code (cloud session) - P3 audit fix 17: shop details frozen onto each bill. Branch `claude/project-thread-wiggod`, draft PR, NOT merged, NOT deployed
+
+- Each new bill now stores a copy of the shop's name, city, phone and GSTIN (`sale.seller`). The printed bill reads that copy, so editing Settings later no longer rewrites old bills (name, GSTIN, "Tax Invoice" vs "Memo Bill").
+- Old bills have no copy and keep using the live shop details, exactly as before. Nothing to migrate.
+- The shop has no separate street-address field, only city; city is what is frozen.
+- Only `js/02` changed (`buildSaleObj`, `buildInvoiceHTML`, `shopCanChargeGST` now takes an optional shop). New tests: `tests/pkg-bill-seller.test.js` (5, synthetic data).
+- Not done, other files (outside P3): GSTR-1 export (`js/03` ~line 1150) and `js/01` ~2374 still read the live shop GSTIN; WhatsApp texts and the Day Book print still use the live shop name. A later package should switch them to the bill's `seller`.
+- Ran: syntax check on all js, regression 618/618, karigar-v2 344, karigar-ledger 91, edge-functions, pkg tests, all `checks/` scripts (backup-check and roundtrip clean). `npm run test:e2e` NOT run (cloud cannot). No screen layout changed, so no 360/390px phone check; real bill print not checked on a phone.
+- Needs e2e (sale, invoice) with the wave 1 combined run.
+
+→ FOR COWORK: queue P3 in the wave 1 e2e run on shop 77c4aefe; tell Tanish only the PR needs merging.
+→ FOR TANISH: merge the PR when ready. No deploy needed yet.
 ### 2026-12-03 (Lane 2 package S1 entry; number may clash after merges) - Claude Code (cloud session) - S1 server role list (fix 19, code only). Branch `claude/r36-role-check`, draft PR, NOT merged, NOT deployed
 
 - **What:** `supabase/functions/store-proxy/role-check.ts` now also guards `voidedSales` and `advanceReceipts` (P0's keys). `voidedSales`: staff add nothing; a manager adds a record only for a bill that leaves `sales` in the same save, with the same invoice number; stored records are never removed or edited. `advanceReceipts`: staff and manager may add a receipt with a real amount above zero; a reversal receipt is manager only; stored receipts are never removed or edited. Missing key = empty list (old phones). Owner is unchanged.
