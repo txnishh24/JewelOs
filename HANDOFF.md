@@ -81,6 +81,17 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-05 - Claude Code (local) - auth-gateway deployed (v13 to v14) from PR 38; PR 38 merged. Site NOT redeployed
+
+- Tanish's word: "Merge and deploy auth gateway". Only `auth-gateway` deployed (project `uluzuwomwqsqxtejgzmf`). `store-proxy` still v19, `razorpay-webhook` still v4. No migration, no site deploy, no key change, `ROLE_CHECK_MODE` untouched.
+- Before deploy, live v13 matched main apart from comment lines. Rollback: redeploy `supabase/functions/auth-gateway/index.ts` from commit `adc3d1d`.
+- Probes with fake tokens: list-staff, set-pin, reset-pin 401; sign-out 200 `ok`; unknown route 404; login with empty body 400; preflight 200 for the live origin.
+- check.bat on PR 38 + main: regression 619, karigar 344 + 91, edge-functions 94, pkg-staff 12, other pkg tests pass, 0 failed; backup-check and roundtrip OK.
+- NOT verified: e2e (still to run on merged main, shop 77c4aefe), sign-in from the old live client, real PIN flow, real phone.
+
+-> FOR COWORK: after the e2e result, plan the site deploy so the staff list and PIN per person reach shops.
+-> FOR TANISH: sign in once on your phone on the live app and say if it fails.
+
 ### 2026-12-05 - Claude Code (local) - Wave 2 combined e2e: PR 40 + PR 39
 
 - PR 40 (`273a982`) and PR 39 (`de3f50a`) merged on top of main `3d8e902` in a temp worktree (merge commit `bc873dd`). Only conflict: HANDOFF.md, both entries kept.
