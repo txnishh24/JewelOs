@@ -81,6 +81,16 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-05 - Claude Code (local) - PR 41 merged; e2e on merged main `dbd322a`: 42/43, the one failure passed alone
+
+- PR 41 (test sign-in step) merged under Tanish's standing order. No app code changed since PR 38.
+- Full run on shop `77c4aefe`: 42 passed, 1 failed (reports/refund: "Refund issued" message not seen within 10 s). That test alone: passed. All sign-in and session-restore specs passed.
+- Third full run in a row with one failure, each a different test and each a 10 s or 5 s wait after a save. Likely slow saves on the large test shop (inferred).
+- NOT deployed: website. NOT verified: old live client sign-in, real phone, PIN on a second device.
+
+-> FOR COWORK: ask Tanish to sign in once on the live app; then "deploy website" is Tanish's call.
+-> FOR TANISH: nothing is deployed until you say "deploy website".
+
 ### 2026-12-05 - Claude Code (local) - e2e rerun after test sign-in fix: 42/43. PR 41 NOT merged
 
 - Test files only: `unlockPinIfAsked()` in `tests/e2e/fixtures/testShop.js`, used by `login()` and auth spec 3. No app code changed.
