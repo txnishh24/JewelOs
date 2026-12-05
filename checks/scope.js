@@ -17,7 +17,7 @@ window document navigator location history screen console alert confirm prompt
 setTimeout clearTimeout setInterval clearInterval requestAnimationFrame cancelAnimationFrame
 queueMicrotask fetch Headers Request Response AbortController AbortSignal FormData URL URLSearchParams
 localStorage sessionStorage indexedDB caches crypto performance
-XMLHttpRequest WebSocket EventSource Worker SharedWorker Blob File FileReader FileList
+XMLHttpRequest WebSocket EventSource Worker SharedWorker Blob File FileReader FileList CompressionStream DecompressionStream
 Image Audio Video Option Element HTMLElement HTMLInputElement HTMLCanvasElement Node NodeList
 Event CustomEvent MouseEvent KeyboardEvent TouchEvent InputEvent PointerEvent DragEvent
 MutationObserver IntersectionObserver ResizeObserver

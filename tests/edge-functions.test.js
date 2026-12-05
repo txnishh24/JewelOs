@@ -218,7 +218,7 @@ function load(file, db, env, deps) {
     fetch: fakeFetch,
     Deno: { env: { get: function (k) { return envMap[k]; } }, serve: function (h) { handler = h; } },
     crypto: countingCrypto, TextEncoder: TextEncoder, TextDecoder: TextDecoder, btoa: btoa, atob: atob,
-    Response: Response, URL: URL, Uint8Array: Uint8Array, Uint32Array: Uint32Array, Array: Array, String: String, JSON: JSON, Date: Date, Math: Math, Set: Set, Promise: Promise,
+    Response: Response, DecompressionStream: DecompressionStream, URL: URL, Uint8Array: Uint8Array, Uint32Array: Uint32Array, Array: Array, String: String, JSON: JSON, Date: Date, Math: Math, Set: Set, Promise: Promise,
     console: { log: function (m) { logs.push(String(m)); }, warn: function () { logs.push('WARN ' + Array.prototype.slice.call(arguments).join(' ')); }, error: function (m, x) { logs.push('ERR ' + m + (x || '')); } },
   };
   vm.runInNewContext(js, ctx, { filename: file });
@@ -285,6 +285,22 @@ function eq(a, b, what) { if (a !== b) throw new Error(what + ': expected ' + JS
     var r = await sp(ownerTok, 'PUT', { data: { sales: [1, 2, 3], big: 'x'.repeat(1000) }, expectedVersion: await ver() });
     eq(r.status, 200, 'status'); eq(r.body.ok, true, 'ok'); ok(typeof r.body.data._v === 'number', '_v present');
     eq(r.body.data.sales, undefined, 'blob not echoed');
+  });
+  // 5 Dec (slow Edit Bill save): a full load says gz: 1, and a save sent gzipped is read like a plain one.
+  await test('GET says gz: 1; a gzipped PUT (x-body-encoding: gzip) saves like a plain one', async function () {
+    var g = await sp(ownerTok, 'GET');
+    eq(g.body.gz, 1, 'gz flag on a full load');
+    var v = await ver();
+    var raw = require('zlib').gzipSync(Buffer.from(JSON.stringify({ data: { sales: [9, 8, 7] }, expectedVersion: v })));
+    var res = await proxy(new Request('http://fake/functions/v1/x/', { method: 'PUT', body: raw,
+      headers: { 'content-type': 'application/json', 'x-session-token': ownerTok, 'x-body-encoding': 'gzip' } }));
+    var b = JSON.parse(await res.text());
+    eq(res.status, 200, 'status'); eq(b.data._v, v + 1, 'version moved');
+    var after = await sp(ownerTok, 'GET');
+    eq(JSON.stringify(after.body.data.sales), '[9,8,7]', 'stored data is the unzipped body');
+    var bad = await proxy(new Request('http://fake/functions/v1/x/', { method: 'PUT', body: 'not gzip',
+      headers: { 'content-type': 'application/json', 'x-session-token': ownerTok, 'x-body-encoding': 'gzip' } }));
+    eq(bad.status, 400, 'a body that is not gzip is refused with 400 (the phone then resends plain)');
   });
   await test('a garbage token is rejected with 401', async function () { eq((await sp('abc.def', 'GET')).status, 401, 'status'); });
   await test('a token that fails verification says reason "expired" (sign in again, no wipe)', async function () {

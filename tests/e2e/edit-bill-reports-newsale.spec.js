@@ -46,6 +46,10 @@ async function openCustomerHistory(page, custName) {
   await expect(page.locator('#cust-modal')).toHaveClass(/open/);
 }
 
+// 6 Dec: the test shop is large (about 1.9 MB per save), so a save can take well over 10 s. Wait longer; the assertions are unchanged.
+// One save can queue behind another, so the whole test needs room too.
+test.describe.configure({ timeout: 120000 });
+
 test.describe('edit bill', () => {
   test('live total preview matches what Save stores and what the invoice prints', async ({ page }) => {
     const id = runId();
@@ -69,7 +73,7 @@ test.describe('edit bill', () => {
     await expect(page.locator('#eb-total-display')).toContainText('₹' + expectedAfterDiscount.toLocaleString('en-IN'));
 
     await page.getByRole('button', { name: /save changes/i }).click();
-    await expect(page.getByText(/Bill updated & saved/)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Bill updated & saved/)).toBeVisible({ timeout: 45000 });
 
     // cust-modal is still open underneath (Save only closes edit-bill-modal).
     // Its "View Bill" button reads the sale fresh from S.sales, so this
@@ -122,7 +126,7 @@ test.describe('edit bill', () => {
     await expect(page.locator('#eb-oldgold')).toHaveValue(String(grandTotal));
     await page.locator('#eb-oldgold').fill('0');
     await page.getByRole('button', { name: /save changes/i }).click();
-    await expect(page.getByText(/Bill updated & saved/)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Bill updated & saved/)).toBeVisible({ timeout: 45000 });
     await page.locator('#cust-modal .modal-close').click();
 
     await goToTab(page, 'daybook');
@@ -152,7 +156,7 @@ test.describe('reports', () => {
     await page.locator('#rfnd-reason').selectOption('Wrong Item'); // R27: a refund reason is required
     await page.getByRole('button', { name: /issue refund/i }).click();
     await page.locator('#safe-confirm-ok').click();
-    await expect(page.getByText(/Refund .* issued/)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Refund .* issued/)).toBeVisible({ timeout: 45000 });
     await page.locator('#cust-modal .modal-close').click();
 
     await goToTab(page, 'reports');

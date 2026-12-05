@@ -127,6 +127,7 @@ function loadFromCloud(callback, skipPush, opts){
   })
   .then(function(row){
     clearTimeout(timer); if(done) return; done = true;
+    if(row && row.gz === 1) _saveGzipOk = true;
     if(row && row.unchanged){
       // Same throttle stamp a full load sets: the Settings "last sync" badge and the tab-switch
       // staleness check both read it.
@@ -226,6 +227,21 @@ var _unconfirmedSaveIds = [];
 // tab "rebase" its own in-memory data on top of another tab's landed save.
 // See docs/save-conflict-fix-design.md.
 var _pendPushId = null;
+
+// 5 Dec (slow Edit Bill save): a big shop's whole blob goes up on every save
+// (1.9 MB on the test shop), and the upload is most of the wait. When the
+// server says it can read it (gz: 1 on a load reply), the save is sent
+// gzipped instead, about a sixth of the size. Off until the server says so,
+// so this phone still saves through an older store-proxy; switched back off
+// for the session if the server ever refuses a gzipped body.
+var _saveGzipOk = false;
+function _gzipSaveBody(str){
+  if(!_saveGzipOk || typeof CompressionStream === 'undefined' || typeof Blob === 'undefined' || typeof Response === 'undefined') return Promise.resolve(null);
+  try{
+    return new Response(new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
+      .then(function(buf){ return buf; }, function(){ return null; });
+  }catch(e){ return Promise.resolve(null); }
+}
 
 // C2 (3 Oct QA, confirmed 3 Oct): a save sent but not yet confirmed. Survives
 // a reload, so the next loadFromCloud() pushes this phone's copy (checked
@@ -422,10 +438,12 @@ function saveToCloud(callback){
       console.error('[JewelOS] save attempt timed out');
       if(retries < 3){ setTimeout(attempt, delays[retries++]); } else { _done_err(new Error('save timed out')); }
     }, SAVE_TIMEOUT_MS);
-    fetch(SB_FUNCTIONS + '/store-proxy', {
-      method: 'PUT',
-      headers: Object.assign({}, SB_HEADERS, { 'x-session-token': (typeof SAAS!=='undefined' && SAAS.sessionToken) || '' }),
-      body: JSON.stringify({ data: dataPayload, expectedVersion: callVersion })
+    var bodyStr = JSON.stringify({ data: dataPayload, expectedVersion: callVersion });
+    var sentGz = false;
+    _gzipSaveBody(bodyStr).then(function(gz){
+      var hdrs = Object.assign({}, SB_HEADERS, { 'x-session-token': (typeof SAAS!=='undefined' && SAAS.sessionToken) || '' });
+      if(gz){ sentGz = true; hdrs['x-body-encoding'] = 'gzip'; }
+      return fetch(SB_FUNCTIONS + '/store-proxy', { method: 'PUT', headers: hdrs, body: gz || bodyStr });
     })
     .then(function(r){
       if(timedOut) return null;
@@ -600,6 +618,8 @@ function saveToCloud(callback){
         if(callback) callback(new Error('version-conflict'));
         return;
       }
+      // A server that could not read the gzipped body: send plain JSON from now on (the retry below does).
+      if(sentGz && res.status === 400) _saveGzipOk = false;
       throw new Error('HTTP ' + res.status + (res.body && res.body.error ? ': ' + res.body.error : ''));
     })
     .catch(function(err){
@@ -1507,7 +1527,7 @@ function openEditBill(saleId){
   var reasonRow = document.createElement('div');
   reasonRow.innerHTML=
     '<div style="display:flex;gap:8px;flex-wrap:wrap;">'+
-      '<button class="btn btn-gold" onclick="saveEditBill()">'+svgIcon('cloud')+' Save Changes</button>'+
+      '<button class="btn btn-gold" id="eb-save-btn" onclick="saveEditBill()">'+svgIcon('cloud')+' Save Changes</button>'+
       '<button class="btn" onclick="closeEditBillModal()">Cancel</button>'+
     '</div>';
   body.appendChild(reasonRow);
@@ -1614,7 +1634,20 @@ function calcEditTotal(){
       '</div>':'');
 }
 
+// 5 Dec: a big shop's save can take several seconds. A second tap used to add a
+// second bill version and queue a second full upload behind the first, so the
+// wait doubled. Holds the id of the bill whose save is running, from the cloud
+// save's start until it answers (another bill opened meanwhile is not blocked).
+var _editBillSaving = null;
+function _editBillSaveBusy(on){
+  _editBillSaving = on ? _editBillId : null;
+  var b = document.getElementById('eb-save-btn');
+  if(!b) return;
+  if(on){ b.disabled = true; b.setAttribute('data-label', b.innerHTML); b.textContent = 'Saving\u2026'; }
+  else { b.disabled = false; if(b.getAttribute('data-label')) b.innerHTML = b.getAttribute('data-label'); }
+}
 function saveEditBill(reasonArg){
+  if(_editBillSaving !== null && _editBillSaving === _editBillId){ toast('Still saving this bill\u2026'); return; }
   var sale = S.sales.find(function(x){return x.id===_editBillId;});
   if(!sale) return;
   if(!canEditBills()){ toast('Staff accounts cannot edit bills. Ask the owner or a manager.'); return; }
@@ -1671,9 +1704,12 @@ function saveEditBill(reasonArg){
   }
   sale.payStatus = t.bal<=0 ? 'full' : (t.adv>0 ? 'advance' : 'pending');
   auditLog('update','sale',sale.id,'Bill '+(sale.invNo||sale.id)+' edited (v'+sale.editHistory.length+')'+(_reasonTxt?' | '+_reasonTxt:'')); // H4: bill edits were the one money action with no central audit trail
+  var _savingId = _editBillId;
+  _editBillSaveBusy(true);
   saveToCloud(function(err){
+    if(_editBillSaving === _savingId) _editBillSaveBusy(false);
     if(!err){
-      closeEditBillModal();
+      if(_editBillId === _savingId) closeEditBillModal(); // not a different bill opened while this one saved
       toast('✓ Bill updated & saved! v'+(sale.editHistory.length));
       renderCustomers();
     }

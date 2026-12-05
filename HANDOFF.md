@@ -81,6 +81,17 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-05 - Claude Code (cloud thread) - Slow Edit Bill save: cause measured, gzip upload + double-tap guard. Branch `claude/project-thread-f94o8o`, draft PR, NOT merged, NOT deployed
+
+- Measured (Supabase logs, last 24 h, read-only): 121 store-proxy saves of ~1.9 MB. Time in the function p50 2.0 s, p90 4.3 s, max 12.4 s; 8 saves over 6 s, all during e2e runs. The database write itself averages 0.27 s (pg_stat_statements). A load of the same blob takes p50 0.25 s. So most of a save is the phone uploading the whole 1.9 MB shop (sales are 1.28 MB of it, 1,027 bills).
+- Cause: every save sends the whole shop blob uncompressed. Edit Bill waits for that upload; the e2e check gives it 10 s.
+- Fix 1 (`store-proxy/index.ts` + `js/01`): a full load now says `gz: 1`; the phone then sends saves gzipped (header `x-body-encoding: gzip`), about 5-6x smaller (Postgres compresses this blob 5.3x; a synthetic 774 KB blob went to 150 KB in 17 ms in Chromium). Old phones and the old server keep plain JSON. A 400 on a gzipped save turns gzip off for the session and the retry goes plain.
+- Fix 2 (`js/01`): Edit Bill Save shows "Saving…" and ignores a second tap while that bill saves (a second tap used to add a second bill version and queue a second full upload).
+- Tests: new `tests/pkg-save-gzip.test.js` (4 pass); one new case in `tests/edge-functions.test.js` (95 pass); `checks/scope.js` knows CompressionStream/DecompressionStream. Regression 618/619: the one failure (G2 renewal at 2 am) also fails on main in this container (clock-dependent).
+- NOT verified: e2e on `77c4aefe`; real save times after deploy; a real phone. The speed-up needs store-proxy deployed (Tanish's word); the client part alone changes nothing until then.
+
+-> FOR COWORK: after merge, ask Tanish for "deploy store-proxy" then the website; then one e2e run on the PC and compare PUT times in the logs.
+-> FOR TANISH: needs your yes to deploy store-proxy (server) and the website.
 ### 2026-12-06 - Claude Code (local) - tester run of the build 80 check list on shop 77c4aefe
 
 - Local copy of build 80 against the live backend. e2e 42/43; the edit-bill save wait (over 10 s) failed again and passed alone.
