@@ -492,7 +492,7 @@ const flush = () => new Promise((r) => setImmediate(r));
 async function settle() { for (let i = 0; i < 12; i++) await flush(); }
 function seedBlob() {
   return { products: [{ id: 'p1', name: 'Ring', metal: 'gold', purity: '22K', weight: 50, netWeight: 50, unitWeight: 5, qty: 10, status: 'available', huid: '' }],
-    sales: [], customers: [], girvi: [], orders: [], purchases: [], suppliers: [], karigars: [], kgJobs: [], auditLog: [], voidedInvNos: [],
+    sales: [], customers: [], girvi: [], orders: [], purchases: [], suppliers: [], karigars: [], kgJobs: [], auditLog: [], voidedInvNos: [], voidedSales: [], advanceReceipts: [],
     rates: { g24: 7500, g22: 7200, g18: 6000, g14: 4500, sil: 90, setAt: '2026-01-01T00:00:00.000Z' },
     dayBook: { opening: null, entries: [], closes: [], reopens: [] }, nextInvNo: 1, nextSaleId: 1, nextId: 1 };
 }
@@ -552,6 +552,7 @@ await atest('flow: manager edits a bill with a reason, refunds with a reason, vo
   vals(mgr, { 'eb-reason': 'fix weight', 'eb-disc': '0', 'eb-gst': '3', 'ei-wt-0': '5' });
   mgr.saveEditBill('fix weight'); await settle(); REPLAY.flows++;
   assert(srv.refusals.length === 0, 'edit refused: ' + JSON.stringify(srv.refusals));
+  srv.data.sales[1].advance = 20000;   // money received first: the client refuses a refund on a bill with nothing paid (refund cap)
   load(mgr, srv);
   vals(mgr, { 'rfnd-amount': '100', 'rfnd-mode': 'Cash', 'rfnd-reason': 'Wrong Item', 'rfnd-note': '' });
   mgr._submitRefund(ids[1]); await settle(); REPLAY.flows++;
