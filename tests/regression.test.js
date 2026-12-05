@@ -9216,6 +9216,7 @@ test('G2: a renewal done at 2 am India time is dated today, so its extra cash sh
   function FakeDate(x){ return arguments.length ? new RealDate(x) : new RealDate(fixed); }
   FakeDate.now = function(){ return fixed; }; FakeDate.prototype = RealDate.prototype; FakeDate.UTC = RealDate.UTC; FakeDate.parse = RealDate.parse;
   a.Date = FakeDate;
+  owed = Math.round(a.girviOutstanding(a.S.girvi[0])); // same clock as the renewal, or interest differs by a day
   try { a.confirmGirviRenewal(); } finally { a.Date = RealDate; }
   var localDay = new RealDate(fixed); var want = localDay.getFullYear() + '-' + String(localDay.getMonth()+1).padStart(2,'0') + '-' + String(localDay.getDate()).padStart(2,'0');
   var nl = a.S.girvi[1];
