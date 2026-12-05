@@ -81,6 +81,27 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-05 - Claude Code (local) - e2e rerun after test sign-in fix: 42/43. PR 41 NOT merged
+
+- Test files only: `unlockPinIfAsked()` in `tests/e2e/fixtures/testShop.js`, used by `login()` and auth spec 3. No app code changed.
+- Full run: 42 passed, 1 failed (edit bill, "clearing Old Gold to 0": the "Bill updated & saved" message did not appear within 10 s; page still showed "Saving..."). All auth and session-restore specs passed.
+- That test alone: failed once, then passed once. A traced copy showed the save succeed (PUT 200) in 3.6 to 6.1 s. Likely a slow save on the large test shop (inferred).
+- Third full run: 42/43. A different test failed (invoice numbers: not back on Home within 5 s) and passed alone; edit bill passed this time.
+- NOT verified: a clean 43/43, old live client sign-in, real phone. Site not deployed.
+
+-> FOR COWORK: hold the site deploy until Tanish decides on the one flaky test.
+-> FOR TANISH: say whether to merge PR 41 at 42/43, or rerun for a clean 43/43 first.
+
+### 2026-12-05 - Claude Code (local) - e2e on merged main `322ba94`: 5 passed, 38 FAILED
+
+- One run, shop `77c4aefe`, gateway v14. Passed: all 5 auth specs. Failed: all 38 after them, including all 4 session-restore specs.
+- Sampled failures: the app sits on the "Enter PIN" screen after password sign-in. Likely cause (inferred, server record not read): auth spec 5 sets a PIN, the new client saves it to the test owner's account, and the login helper `tests/e2e/fixtures/testShop.js` does not expect a PIN screen.
+- Live site was not redeployed, and the old client does not save PINs to the server.
+- NOT verified: session restore, every spec after auth, old live client sign-in. Do NOT deploy the site until e2e is green.
+
+-> FOR COWORK: hold the site deploy.
+-> FOR TANISH: say yes to fixing the test login helper and re-running e2e.
+
 ### 2026-12-05 - Claude Code (local) - auth-gateway deployed (v13 to v14) from PR 38; PR 38 merged. Site NOT redeployed
 
 - Tanish's word: "Merge and deploy auth gateway". Only `auth-gateway` deployed (project `uluzuwomwqsqxtejgzmf`). `store-proxy` still v19, `razorpay-webhook` still v4. No migration, no site deploy, no key change, `ROLE_CHECK_MODE` untouched.

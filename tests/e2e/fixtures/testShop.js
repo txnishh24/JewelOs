@@ -69,6 +69,17 @@ async function dismissV18Modal(page) {
   }
 }
 
+// The PIN is saved on the account (PR 38), so once any spec has set one, a
+// password sign-in lands on the PIN screen. bootApp() writes the header name
+// and shows or hides that screen in the same tick, so check after the name exists.
+async function unlockPinIfAsked(page) {
+  await page.getByText(shop.name).first().waitFor({ state: 'attached', timeout: 15000 });
+  const pinScreen = page.locator('#pin-screen');
+  if (!(await pinScreen.isVisible())) return;
+  for (const d of shop.pin) await page.locator('#pin-pad').getByText(d, { exact: true }).click();
+  await pinScreen.waitFor({ state: 'hidden', timeout: 5000 });
+}
+
 // Logs in as the test shop owner and waits for the dashboard. Every spec but
 // auth.spec.js starts here — auth.spec.js tests the login form itself, so it
 // fills it in by hand instead of using this helper.
@@ -81,6 +92,7 @@ async function login(page) {
   // 15 Oct, Phase 1) -- it's no longer visible right after login, so wait on
   // the shop name in the header instead, same signal auth.spec.js's own
   // "reaches the dashboard" test already checks for.
+  await unlockPinIfAsked(page);
   await page.getByText(shop.name).first().waitFor({ timeout: 15000 });
   await dismissNetlifyBadge(page);
   await dismissV18Modal(page);
@@ -143,4 +155,4 @@ async function goToAccountSettings(page) {
   await page.locator('[data-tab="account"]').click();
 }
 
-module.exports = { shop, runId, dismissNetlifyBadge, dismissV18Modal, login, goToTab, goToAccountSettings, TAB_ID };
+module.exports = { shop, runId, unlockPinIfAsked, dismissNetlifyBadge, dismissV18Modal, login, goToTab, goToAccountSettings, TAB_ID };
