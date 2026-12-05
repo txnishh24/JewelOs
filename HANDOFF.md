@@ -81,6 +81,15 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-06 - Claude Code (local) - tester run of the build 80 check list on shop 77c4aefe
+
+- Local copy of build 80 against the live backend. e2e 42/43; the edit-bill save wait (over 10 s) failed again and passed alone.
+- Throwaway walk (spec removed after): team list, locked advance, cancel bill, Cash In = Day Book, bill keeps old shop phone, Girvi phone search, sign-out ends the other session: all passed. No sideways scroll on screens visited at 360/390.
+- Not run: order with booked rate to bill, Girvi renewal, karigar Add to stock, restore, Home cash figure, real phone, PWA update.
+- Left in the test shop: one cancelled test bill. Shop phone changed and put back.
+
+-> FOR COWORK: queue the slow-save and role-check tasks.
+
 ### 2026-12-05 - Claude Code (local) - batch80 DEPLOYED: audit waves 1 and 2 are live
 
 - Tanish's word ("deploy now"). Version ID `a1b90d2c-ea19-46ae-acd9-f0c9d472b112`, tag `batch80-live` (local), APP_BUILD 80, sw `jewelos-v35`. 19 public files byte-identical to the stage folder; wrangler.jsonc, .wrangler/, _headers are 404.
