@@ -81,6 +81,16 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-05 - Claude Code (local) - batch80 DEPLOYED: audit waves 1 and 2 are live
+
+- Tanish's word ("deploy now"). Version ID `a1b90d2c-ea19-46ae-acd9-f0c9d472b112`, tag `batch80-live` (local), APP_BUILD 80, sw `jewelos-v35`. 19 public files byte-identical to the stage folder; wrangler.jsonc, .wrangler/, _headers are 404.
+- Rollback (needs Tanish's word): `npx wrangler rollback a0ae27a9-9e97-4c31-baba-e77e0acc5776` (batch79). Older build does not read cancelled bills.
+- Regression 619/0 after fixing a clock-dependent Girvi renewal test. Other test files pass except `role-check.test.mjs`: 48 passed, 2 failed (`void_not_matched` for a manager cancel). Server role check from main is NOT deployed, so live is not affected. Fix before any `store-proxy` deploy.
+- Not run: e2e on this commit (last: 42/43 on `dbd322a`, miss passed alone), AST checks needing `acorn`, release agents, real phone.
+- No migration, no Edge Function deploy, no key or ROLE_CHECK_MODE change. `claude/phase0-remediation` untouched.
+
+-> FOR COWORK: collect Tanish's phone-check results.
+
 ### 2026-12-05 - Claude Code (local) - PR 41 merged; e2e on merged main `dbd322a`: 42/43, the one failure passed alone
 
 - PR 41 (test sign-in step) merged under Tanish's standing order. No app code changed since PR 38.
