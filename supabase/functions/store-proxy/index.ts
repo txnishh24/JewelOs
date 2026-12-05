@@ -164,7 +164,7 @@ function corsHeaders(origin: string | null) {
   return {
     "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Headers":
-      "authorization, x-client-info, apikey, content-type, x-session-token, prefer",
+      "authorization, x-client-info, apikey, content-type, x-session-token, prefer, x-body-encoding",
     "Access-Control-Allow-Methods": "GET, PUT, POST, OPTIONS",
     "Vary": "Origin",
   };
@@ -306,7 +306,15 @@ Deno.serve(async (req) => {
   let rawBody = "";
   if (req.method === "PUT" || req.method === "POST") {
     try {
-      rawBody = await req.text();
+      // 5 Dec: a phone that saw `gz: 1` on its last load sends the save gzipped
+      // (a 1.9 MB shop goes up as ~0.3 MB). Measured: upload is most of a big
+      // shop's save time (PUT p50 2.0 s, max 12.4 s; the database write itself
+      // averages 0.27 s). Older phones keep sending plain JSON, still read here.
+      if ((req.headers.get("x-body-encoding") || "").toLowerCase() === "gzip" && req.body) {
+        rawBody = await new Response(req.body.pipeThrough(new DecompressionStream("gzip"))).text();
+      } else {
+        rawBody = await req.text();
+      }
     } catch {
       return json({ error: "could not read request body" }, 400, origin);
     }
@@ -364,7 +372,8 @@ Deno.serve(async (req) => {
     if (known !== null && /^\d+$/.test(known) && typeof stored === "number" && Number(known) === stored) {
       return json({ unchanged: true, _v: stored }, 200, origin);
     }
-    return json(rows[0], 200, origin);
+    // gz: 1 tells the phone this server reads a gzipped save (see the body read above).
+    return json({ ...rows[0], gz: 1 }, 200, origin);
   }
 
   // ── WRITE (atomic compare-and-swap) ─────────────────────────────────
