@@ -269,6 +269,9 @@ body{
   font-size:var(--text-xl);font-weight:600;color:var(--on-ink);letter-spacing:.02em;line-height:1.15;
 }
 .logo-name span{font-style:normal;color:var(--gold);}
+/* Phone: the base size above came later in the file and beat the 18px in the 480px block, so a long name
+   took two big lines plus the user line (3 lines). Re-state the phone size after the base rule, tighter. */
+@media(max-width:480px){.logo-name{font-size:16px;line-height:1.2;}.logo-sub{letter-spacing:.08em;}}
 .logo-sub{font-size:var(--text-xs);color:var(--on-ink-muted);letter-spacing:.12em;text-transform:uppercase;margin-top:1px;}
 
 .topbar-btns{display:flex;align-items:center;gap:5px;}
