@@ -2093,6 +2093,7 @@ body:has(#panel-karigars.active){background:#F5F5F7;}
         <div class="auth-field"><label for="forgot-new-password">New password</label><input id="forgot-new-password" type="password" placeholder="Min 8 characters" autocomplete="new-password"></div>
         <button class="auth-btn" id="forgot-reset-btn" onclick="forgotPasswordSubmitReset()">Reset password</button>
         <div class="auth-err" id="forgot-code-err"></div>
+        <div class="auth-link"><button type="button" onclick="forgotPasswordTryAgain()">Didn't get it? Use another email or send again</button></div>
       </div>
       <div class="auth-link"><button type="button" onclick="cancelForgotPassword()">← Back to sign in</button></div>
     </div>

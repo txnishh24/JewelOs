@@ -81,6 +81,17 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-06 (password-reset entry; number may clash after merges) - Claude Code (cloud thread) - Password reset email: found no code gap, made two small polish fixes, wrote Tanish's setup steps. Branch `claude/project-thread-34lfx2`, draft PR, NOT merged, NOT deployed
+
+- Finding: the reset flow is already complete. Login screen "Forgot password?" -> `auth-gateway` routes `request-password-reset` and `reset-password` -> 6-digit code by email through Resend. JewelOS uses its own login, not Supabase Auth, so there is no Supabase email template, redirect URL or SMTP step.
+- The real gap is configuration: secrets `RESEND_API_KEY` and `RESEND_FROM_EMAIL` and a verified sending domain. Until then the app answers "Password reset is unavailable right now" (deliberate). Steps in `docs/PASSWORD-RESET-SETUP.md`.
+- Code (small): reset email now also has an HTML body (big code, mobile friendly); the code step on the login screen has a "Didn't get it? Use another email or send again" link (`forgotPasswordTryAgain`, js/05). Server rate limit unchanged.
+- Tests: `edge-functions.test.js` 95 pass, `regression.test.js` 619 pass (with TZ=Asia/Kolkata; in UTC two date tests fail, as before), backup-check and roundtrip pass, unescaped-ids clean. `check.bat` itself not runnable here (Windows).
+- NOT verified: e2e (touches login: needs one run on the PC), a real email send, whether the secrets are set today, real phone. The HTML email needs `auth-gateway` deployed (Tanish's word); the link needs the website deployed.
+
+-> FOR COWORK: ask Tanish the 3 questions in the setup doc (domain bought? Resend account? ready to set the two secrets?); after merge ask for "deploy auth-gateway" and the website, then one e2e run.
+-> FOR TANISH: follow `docs/PASSWORD-RESET-SETUP.md` steps 1-4 (domain, Resend, DNS, API key); say "go" when ready for the two secrets to be set.
+
 ### 2026-12-06 - Claude Code (local) - batch81 + store-proxy v20 DEPLOYED (compressed saves, phone header); PRs 43 to 46 merged
 
 - Tanish's word (asleep, "all permission is granted"). Merged PRs 43, 44, 45, 46 to main. e2e before deploy: 43/43 (three edit-bill/refund specs only needed a longer wait: saves on the 1.9 MB test shop take 2 to 8 s; same failures on main without PR 46).
