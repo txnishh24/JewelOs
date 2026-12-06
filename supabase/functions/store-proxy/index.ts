@@ -289,6 +289,36 @@ async function resolveTenant(
   return { ok: true, rowKey, role: String(user.role ?? "staff") };
 }
 
+// ── Request size limits (6 Dec) ───────────────────────────────────────
+const MAX_PLAIN_BODY = 10 * 1024 * 1024; // plain JSON, and also the limit on a gzipped body once unzipped
+const MAX_GZIP_BODY = 4 * 1024 * 1024; // the gzipped bytes as sent
+class BodyTooLarge extends Error {}
+function tooLarge() {
+  return { error: "body_too_large", message: "This save is too large to upload. Please contact support." };
+}
+// Reads a stream chunk by chunk and gives up as soon as the total passes `max`, so a huge or
+// zip-bomb body is never held in memory in full.
+async function readCapped(stream: ReadableStream<Uint8Array> | null, max: number): Promise<Uint8Array> {
+  if (!stream) return new Uint8Array(0);
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > max) {
+      try { await reader.cancel(); } catch { /* already closing */ }
+      throw new BodyTooLarge();
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.length; }
+  return out;
+}
+
 Deno.serve(async (req) => {
   const origin = req.headers.get("origin");
   if (req.method === "OPTIONS") {
@@ -303,19 +333,20 @@ Deno.serve(async (req) => {
   // like the success path, which has always read the body and has never
   // hung. See HANDOFF.md, 9 Oct critical-remediation entry, for the
   // reasoning and the probe evidence this responds to.
-  let rawBody = "";
+  // 6 Dec: size limits. A shop blob is ~2 MB plain (0.3 MB gzipped), so 10 MB plain is generous and
+  // 4 MB gzipped is too. The body is read in chunks and stopped the moment it passes the limit, and a
+  // gzipped body is unzipped only AFTER the session token checks out (below), with the same limit on the
+  // unzipped size. Without this, a tiny forged gzip body could inflate to gigabytes and crash the function.
+  let rawBytes: Uint8Array | null = null;
+  const isGzip = (req.headers.get("x-body-encoding") || "").toLowerCase() === "gzip";
   if (req.method === "PUT" || req.method === "POST") {
+    const cap = isGzip ? MAX_GZIP_BODY : MAX_PLAIN_BODY;
+    const declared = Number(req.headers.get("content-length"));
+    if (declared > cap) return json(tooLarge(), 413, origin);
     try {
-      // 5 Dec: a phone that saw `gz: 1` on its last load sends the save gzipped
-      // (a 1.9 MB shop goes up as ~0.3 MB). Measured: upload is most of a big
-      // shop's save time (PUT p50 2.0 s, max 12.4 s; the database write itself
-      // averages 0.27 s). Older phones keep sending plain JSON, still read here.
-      if ((req.headers.get("x-body-encoding") || "").toLowerCase() === "gzip" && req.body) {
-        rawBody = await new Response(req.body.pipeThrough(new DecompressionStream("gzip"))).text();
-      } else {
-        rawBody = await req.text();
-      }
-    } catch {
+      rawBytes = await readCapped(req.body, cap);
+    } catch (e) {
+      if (e instanceof BodyTooLarge) return json(tooLarge(), 413, origin);
       return json({ error: "could not read request body" }, 400, origin);
     }
   }
@@ -327,6 +358,22 @@ Deno.serve(async (req) => {
   // the right answer, and it grants nothing without the password.
   if (!session) {
     return json({ error: "unauthenticated", reason: "expired", message: "Please sign in again." }, 401, origin);
+  }
+
+  // Signed-in caller: now turn the bytes into text (unzipping if sent gzipped, capped on the unzipped size).
+  // 5 Dec: a phone that saw `gz: 1` on its last load sends the save gzipped (a 1.9 MB shop goes up as ~0.3 MB).
+  // Older phones keep sending plain JSON, still read here.
+  let rawBody = "";
+  if (rawBytes) {
+    try {
+      const plain = isGzip
+        ? await readCapped(new Response(rawBytes).body!.pipeThrough(new DecompressionStream("gzip")), MAX_PLAIN_BODY)
+        : rawBytes;
+      rawBody = new TextDecoder().decode(plain);
+    } catch (e) {
+      if (e instanceof BodyTooLarge) return json(tooLarge(), 413, origin);
+      return json({ error: "could not read request body" }, 400, origin);
+    }
   }
 
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY);

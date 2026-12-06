@@ -81,6 +81,18 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-06 - Claude Code (cloud thread) - store-proxy upload size limits (zip-bomb gap). Branch `claude/project-thread-6j92gn`, draft PR, NOT merged, NOT deployed
+
+- **The gap:** v20 unzipped a gzipped save before checking the login, with no size limit. A tiny forged body could inflate to gigabytes and crash the function.
+- **Fix (`supabase/functions/store-proxy/index.ts` only):** body read in chunks and stopped at a cap (10 MB plain, 4 MB gzipped as sent; also a quick check on the declared size). The login check now runs BEFORE any unzipping, and the unzipped size is capped at 10 MB too. Over limit gives 413 `body_too_large`. Real shop blobs are about 2 MB plain, 0.3 MB gzipped, so normal saves are unaffected. The raw body is still fully read before any reply (9 Oct rule kept).
+- **Tests (`tests/edge-functions.test.js`, 95 to 101):** 2 MB plain and gzipped still save; plain over 10 MB gives 413; gzipped over 4 MB gives 413; a 200 MB zip bomb under 1 MB on the wire is cut off with 413 and the function keeps serving; the same bomb with a bad token gives 401 without unzipping. Three of the new tests fail on the old code.
+- **Ran here:** node --check all js, edge-functions 101/101, role-check 50/50, every pkg test, karigar tests, backup-check and roundtrip OK. `tests/regression.test.js` has 2 failures (IST day-key tests) that fail identically without my change because this container is on UTC, not IST; not caused by this PR.
+- **NOT verified:** real Supabase edge runtime (tests use a Node stand-in), the real phone getting a 413, e2e (not run; coordinator serialises). A 413 on a phone shows as a failed save, not a retry; only a shop over 10 MB would see it.
+- **Password-reset email:** not code. It needs Tanish's own Stage 0 steps (Supabase dashboard / `RESEND_API_KEY` and `RESEND_FROM_EMAIL` secrets plus a verified domain). Not touched here.
+- Deploy of store-proxy needs Tanish's yes.
+- → FOR COWORK: after merge, ask Tanish for "deploy store-proxy", then one e2e run on the PC (one at a time).
+- → FOR TANISH: say "deploy store-proxy" when ready; separately the password-reset email setup is yours (domain, Resend, two secrets).
+
 ### 2026-12-06 - Claude Code (local) - batch81 + store-proxy v20 DEPLOYED (compressed saves, phone header); PRs 43 to 46 merged
 
 - Tanish's word (asleep, "all permission is granted"). Merged PRs 43, 44, 45, 46 to main. e2e before deploy: 43/43 (three edit-bill/refund specs only needed a longer wait: saves on the 1.9 MB test shop take 2 to 8 s; same failures on main without PR 46).
