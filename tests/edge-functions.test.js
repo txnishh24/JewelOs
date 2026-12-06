@@ -302,6 +302,50 @@ function eq(a, b, what) { if (a !== b) throw new Error(what + ': expected ' + JS
       headers: { 'content-type': 'application/json', 'x-session-token': ownerTok, 'x-body-encoding': 'gzip' } }));
     eq(bad.status, 400, 'a body that is not gzip is refused with 400 (the phone then resends plain)');
   });
+  // 6 Dec: request size limits (a tiny forged gzip body must not be inflated to gigabytes).
+  var put = function (body, headers) {
+    return proxy(new Request('http://fake/functions/v1/x/', { method: 'PUT', body: body,
+      headers: Object.assign({ 'content-type': 'application/json' }, headers || {}) }));
+  };
+  await test('size limit: a 2 MB shop save, plain and gzipped, still saves', async function () {
+    var v = await ver();
+    var blob = { data: { sales: new Array(20000).fill('x'.repeat(90)) }, expectedVersion: v };
+    var txt = JSON.stringify(blob);
+    ok(txt.length > 1.8e6 && txt.length < 2.5e6, 'fixture is about 2 MB, got ' + txt.length);
+    eq((await put(txt, { 'x-session-token': ownerTok })).status, 200, 'plain 2 MB');
+    var v2 = await ver();
+    var gz = require('zlib').gzipSync(Buffer.from(JSON.stringify({ data: blob.data, expectedVersion: v2 })));
+    eq((await put(gz, { 'x-session-token': ownerTok, 'x-body-encoding': 'gzip' })).status, 200, 'gzipped 2 MB');
+  });
+  await test('size limit: a plain body over 10 MB is refused with 413 and a clear message', async function () {
+    var res = await put('{"data":{"a":"' + 'x'.repeat(11 * 1024 * 1024) + '"},"expectedVersion":0}', { 'x-session-token': ownerTok });
+    eq(res.status, 413, 'status');
+    eq(JSON.parse(await res.text()).error, 'body_too_large', 'error code');
+  });
+  await test('size limit: a gzipped body over 4 MB (as sent) is refused with 413', async function () {
+    var big = require('crypto').randomBytes(5 * 1024 * 1024); // random bytes do not compress
+    var res = await put(require('zlib').gzipSync(big), { 'x-session-token': ownerTok, 'x-body-encoding': 'gzip' });
+    eq(res.status, 413, 'status');
+  });
+  await test('size limit: zip bomb (tiny gzip that inflates to 200 MB) is cut off with 413, not inflated', async function () {
+    var bomb = require('zlib').gzipSync(Buffer.alloc(200 * 1024 * 1024, 0x20));
+    ok(bomb.length < 1024 * 1024, 'the bomb is small on the wire (' + bomb.length + ' bytes)');
+    var t0 = Date.now();
+    var res = await put(bomb, { 'x-session-token': ownerTok, 'x-body-encoding': 'gzip' });
+    eq(res.status, 413, 'status');
+    ok(Date.now() - t0 < 5000, 'stopped early, took ' + (Date.now() - t0) + ' ms');
+    var after = await sp(ownerTok, 'GET');
+    eq(after.status, 200, 'function still serving after the bomb');
+  });
+  await test('size limit: a zip bomb with no valid login is refused 401 before anything is unzipped', async function () {
+    var bomb = require('zlib').gzipSync(Buffer.alloc(200 * 1024 * 1024, 0x20));
+    var res = await put(bomb, { 'x-session-token': 'abc.def', 'x-body-encoding': 'gzip' });
+    eq(res.status, 401, 'status');
+  });
+  await test('size limit: a declared content-length over the limit is refused without reading the body', async function () {
+    var res = await put('{}', { 'x-session-token': ownerTok, 'content-length': String(50 * 1024 * 1024) });
+    ok(res.status === 413 || res.status === 400, 'got ' + res.status); // Node may normalise the header; either way not 200
+  });
   await test('a garbage token is rejected with 401', async function () { eq((await sp('abc.def', 'GET')).status, 401, 'status'); });
   await test('a token that fails verification says reason "expired" (sign in again, no wipe)', async function () {
     eq((await sp('abc.def', 'GET')).body.reason, 'expired', 'reason');
