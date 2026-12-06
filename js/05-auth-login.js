@@ -409,6 +409,19 @@ function forgotPasswordRequestCode(){
   });
 }
 
+// Back from the code step to the email step, so a mistyped email or a lost
+// message does not force the user out of the whole screen. The server still
+// allows only 3 requests per email per hour, so this cannot be used to spam.
+function forgotPasswordTryAgain(){
+  document.getElementById('forgot-step-code').style.display = 'none';
+  document.getElementById('forgot-step-email').style.display = '';
+  document.getElementById('forgot-email').value = document.getElementById('forgot-code-email').value || '';
+  document.getElementById('forgot-code').value = '';
+  document.getElementById('forgot-new-password').value = '';
+  document.getElementById('forgot-err').textContent = '';
+  document.getElementById('forgot-code-err').textContent = '';
+}
+
 function forgotPasswordSubmitReset(){
   var email = document.getElementById('forgot-code-email').value;
   var code = (document.getElementById('forgot-code').value || '').trim();

@@ -353,6 +353,13 @@ async function sendResetEmail(email: string, code: string): Promise<boolean> {
       to: email,
       subject: "Your JewelOS password reset code",
       text: `Your JewelOS password reset code is ${code}. It expires in ${RESET_CODE_TTL_MIN} minutes. If you didn't request this, you can ignore this email.`,
+      // Same message, readable on a phone mail app. `code` is always six
+      // digits from generateResetCode(), so nothing here needs escaping.
+      html: `<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:420px;margin:0 auto;padding:24px;color:#1d1d1f;">` +
+        `<p style="font-size:15px;margin:0 0 16px;">Use this code to reset your JewelOS password:</p>` +
+        `<p style="font-size:32px;font-weight:600;letter-spacing:6px;margin:0 0 16px;">${code}</p>` +
+        `<p style="font-size:13px;color:#6e6e73;margin:0;">It expires in ${RESET_CODE_TTL_MIN} minutes. If you didn't request this, you can ignore this email. Your password will not change.</p>` +
+        `</div>`,
     }),
   });
   if (!res.ok) {
