@@ -81,6 +81,16 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-06 - Claude Code (cloud thread) - Whole-repo review (read-only), report `audit-report/CODEX-REVIEW-2026-12-06.md`. Docs-only branch `claude/project-thread-poedsi`, NOT deployed
+
+- Asked for a Codex review; Codex CLI is not available in the cloud session, so Claude did an independent review of main `a36b62e` (batch81) instead. No app code changed, no e2e run.
+- No P0. Three P1: (1) `MIN_CLIENT_BUILD` was never set, so a phone or PC left open on an older build erases newer lists (cancelled bills, advance receipts) on its next whole-blob save; (2) offline bills are replayed without re-checking stock, so two phones can sell the same piece during an outage; (3) no buyer-GSTIN field, so every bill is B2C in GSTR-1 (and two different field names are read for it).
+- Ten P2s (slow 4-minute save fail on bad Wi-Fi, Edit Bill not rolled back on failed save, paidUntil only checked on the phone, manager can change GSTIN, restore cuts audit trail to 100, Girvi numbers can repeat offline, CSP report-only, and three already on the Lane 2 plan).
+- Tests here: regression 619/619 and all pkg/karigar suites pass (pkg-staff skipped, needs sucrase). Not verified: live store-proxy settings, e2e, phone screens.
+
+-> FOR COWORK: ask Tanish for a yes to set `MIN_CLIENT_BUILD=81` on store-proxy; queue code fixes for P1-1 (reload message), P1-2 (replay stock check) and ask the first jeweller whether they need B2B GST bills before queuing P1-3.
+-> FOR TANISH: read section 3 of the report (4 short steps before the first real jeweller).
+
 ### 2026-12-06 - Claude Code (local) - batch81 + store-proxy v20 DEPLOYED (compressed saves, phone header); PRs 43 to 46 merged
 
 - Tanish's word (asleep, "all permission is granted"). Merged PRs 43, 44, 45, 46 to main. e2e before deploy: 43/43 (three edit-bill/refund specs only needed a longer wait: saves on the 1.9 MB test shop take 2 to 8 s; same failures on main without PR 46).
