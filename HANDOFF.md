@@ -81,6 +81,17 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-06 - Claude Code (local) - batch81 + store-proxy v20 DEPLOYED (compressed saves, phone header); PRs 43 to 46 merged
+
+- Tanish's word (asleep, "all permission is granted"). Merged PRs 43, 44, 45, 46 to main. e2e before deploy: 43/43 (three edit-bill/refund specs only needed a longer wait: saves on the 1.9 MB test shop take 2 to 8 s; same failures on main without PR 46).
+- store-proxy v19 -> v20 (`supabase functions deploy`). Rollback source saved at `.tmp/store-proxy-v19-rollback/` (PC, gitignored). v20 also ships main's `role-check.ts` (R36 and voided-bills rules, log mode only; `ROLE_CHECK_MODE` untouched, no migration).
+- Website batch81: Version ID `f1aa893d-9492-49d4-bb1b-390068b58315`, APP_BUILD 81, sw `jewelos-v36`, tag `batch81-live`; 19 files byte-identical to stage. Rollback (needs Tanish's word): `npx wrangler rollback a1b90d2c-ea19-46ae-acd9-f0c9d472b112` (batch80).
+- Measured on the test shop (8 saves each): upload 1939 KB -> 194 KB. Round trip before 1.4-2.8 s typical, max 7.3 s; after 1.1-3.3 s typical, max 7.9 s. Gain is small; slow outliers remain, so the cause is not only upload size.
+- Post-deploy e2e: 41/43; the two misses (daybook, session-restore) passed alone (the run spanned 10 h, PC slept).
+- Open: gzip body is unzipped before the login check in store-proxy, so a huge fake gzip body could use memory; add a size limit. Not verified: real phone.
+
+-> FOR COWORK: queue a size limit on the gzip body in store-proxy; ask Tanish to try a bill edit on his phone.
+
 ### 2026-12-05 - Claude Code (cloud thread) - Slow Edit Bill save: cause measured, gzip upload + double-tap guard. Branch `claude/project-thread-f94o8o`, draft PR, NOT merged, NOT deployed
 
 - Measured (Supabase logs, last 24 h, read-only): 121 store-proxy saves of ~1.9 MB. Time in the function p50 2.0 s, p90 4.3 s, max 12.4 s; 8 saves over 6 s, all during e2e runs. The database write itself averages 0.27 s (pg_stat_statements). A load of the same blob takes p50 0.25 s. So most of a save is the phone uploading the whole 1.9 MB shop (sales are 1.28 MB of it, 1,027 bills).
