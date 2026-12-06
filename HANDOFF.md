@@ -81,6 +81,15 @@ or re-add tier UI.
 
 ## LOG — newest first
 
+### 2026-12-06 - Claude Code (local) - store-proxy v21 DEPLOYED (upload size cap, PR 48 merged). Website unchanged (build 81)
+
+- Tanish said "deploy it". e2e before merge: 42/43; the one miss (purchase, rate-save wait timed out) passes alone and on main. After deploy: edit-bill, reports and purchase specs 5/5 on the live function.
+- Live v21 checks: a tiny forged gzip that inflates to 200 MB gets 401 in 0.2 s and is never inflated (the gap is closed). Small and 3 MB bodies reach the login check normally.
+- **NOT as designed:** an 11 MB plain body and a 5 MB gzipped body do NOT get a clean 413 on the real Supabase runtime. They stall and the platform answers 503 after about 45 s. Cause (likely): the function answers before it has read the body, the same thing the 9 Oct rule warns about. The Node tests missed it because they do not behave like the real runtime. Effect: the oversize save still fails (so nothing is stored), the phone shows a failed save. No normal shop is near 10 MB (big test shop is 1.9 MB).
+- Rollback copy of v20: `.tmp/store-proxy-v20-rollback/supabase/functions/store-proxy/`. Not used.
+- Not verified: real phone, a real over-size shop.
+- → FOR COWORK: optional follow-up, queue "oversize answers 413 cleanly": read and discard the body in chunks up to a hard stop before replying. Not urgent.
+
 ### 2026-12-06 - Claude Code (cloud thread) - store-proxy upload size limits (zip-bomb gap). Branch `claude/project-thread-6j92gn`, draft PR, NOT merged, NOT deployed
 
 - **The gap:** v20 unzipped a gzipped save before checking the login, with no size limit. A tiny forged body could inflate to gigabytes and crash the function.
